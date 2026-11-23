@@ -1,0 +1,25 @@
+{
+  "name": "tamper-proof-exam-results",
+  "version": "1.0.0",
+  "description": "Tamper-Proof Online Examination Result Management System using Ethereum Smart Contracts",
+  "scripts": {
+    "chain": "npx hardhat node",
+    "compile": "npx hardhat compile",
+    "test": "npx hardhat test",
+    "coverage": "npx hardhat coverage",
+    "deploy": "npx hardhat run scripts/deploy.js --network localhost",
+    "deploy:sepolia": "npx hardhat run scripts/deploy.js --network sepolia",
+    "seed": "npx hardhat run scripts/seed-demo.js --network localhost",
+    "backend": "cd backend && node src/index.js",
+    "frontend": "cd frontend && npx vite --host",
+    "dev": "concurrently \"npm run backend\" \"npm run frontend\"",
+    "lint": "npx hardhat compile && cd frontend && npx vite build"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "concurrently": "^8.2.2",
+    "dotenv": "^16.3.1",
+    "hardhat": "^2.19.4",
+    "hardhat-gas-reporter": "^1.0.9"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+.env
+artifacts/
+cache/
+typechain-types/
+*.db
+backend/data/
+coverage/
+coverage.json
+frontend/dist/
+frontend/node_modules/
+backend/node_modules/

@@ -1,0 +1,274 @@
+# Tamper-Proof Online Examination Result Management System
+
+A decentralized, institutional-grade examination result management platform utilizing Ethereum smart contracts, dual-authorization governance, and cryptographic audit trails to permanently eliminate unauthorized mark alterations in academic institutions.
+
+---
+
+## 1. Problem Statement
+
+In conventional academic result management systems, examination data is stored in centralized relational databases (such as MySQL or PostgreSQL). This architecture introduces significant vulnerabilities:
+1. **Silent Mark Alteration**: Anyone with database access (system administrators, database operators, or compromised server accounts) can silently alter student marks directly with standard SQL `UPDATE` queries.
+2. **Absence of Proof**: Traditional application logs can be cleared, truncated, or forged by privileged actors, leaving no mathematical proof of tampering.
+3. **Delayed Detection**: Discrepancies between printed result slips and centralized database records often go unnoticed for semesters or years.
+4. **Third-Party Verification Bottleneck**: Employers, verification agencies, and higher-education institutions must rely on slow, manual, paid paper verification from registrar offices.
+
+This project solves these vulnerabilities by storing examination results, version histories, and role authorizations directly on an immutable Ethereum smart contract.
+
+---
+
+## 2. System Architecture and Component Interaction
+
+The platform employs a three-tier hybrid architecture balancing institutional privacy, strict authentication, and on-chain immutability:
+
+1. **Smart Contract Tier (`ExamResultRegistry.sol`)**:
+   - Deployed on Ethereum (Hardhat local node for development; Sepolia testnet for public staging).
+   - Serves as the single source of truth for user roles, class assignments, draft results, published marks, and versioned corrections.
+   - Enforces business rules and role separation at the EVM opcode level using custom Solidity errors.
+
+2. **Authentication Backend (Node 20, Express, SQLite)**:
+   - Responsible strictly for credential management and two-phase challenge-response authentication.
+   - Stores salted bcrypt password hashes off-chain in SQLite (`auth.db`).
+   - Issues short-lived (1-hour) JSON Web Tokens (JWT) only after verifying that the user provided valid credentials and signed a cryptographic challenge using the exact wallet registered on-chain for that ID.
+
+3. **Frontend Application (React 18, Vite, ethers v6)**:
+   - Connects to the user's browser wallet via `window.ethereum` (MetaMask BrowserProvider).
+   - Direct on-chain interaction: All transaction submissions (faculty publishing, admin approvals, user registrations) are broadcast directly from MetaMask to the blockchain node.
+   - Public Verifier (`/verify`): Allows anyone to verify any student result slip directly against the smart contract without logging in.
+
+### Cryptographic Result Hash Formula
+
+To ensure deterministic verification between the Solidity smart contract and the JavaScript frontend, both layers use an identical ABI encoding and hash formula:
+
+```solidity
+resultHash = keccak256(abi.encode(rollNo, examId, subjects, marks, maxMarks));
+```
+
+In the frontend, this computation is performed using ethers v6 `AbiCoder`:
+```javascript
+import { ethers } from 'ethers';
+
+export function computeResultHash(rollNo, examId, subjects, marks, maxMarks) {
+  const abiCoder = ethers.AbiCoder.defaultAbiCoder();
+  const encoded = abiCoder.encode(
+    ['string', 'string', 'string[]', 'uint16[]', 'uint16[]'],
+    [rollNo, examId, subjects, marks, maxMarks]
+  );
+  return ethers.keccak256(encoded);
+}
+```
+
+---
+
+## 3. Data Flow
+
+### A. Authentication Data Flow
+1. User enters ID/roll number and password on the login screen.
+2. Backend validates password against off-chain bcrypt hash and generates a single-use 32-byte cryptographic nonce with a 5-minute expiry.
+3. Frontend prompts MetaMask to sign the nonce challenge via `personal_sign`.
+4. Backend recovers the signer address, calls `contract.getWalletById(id)` to ensure the recovered address matches the on-chain registered wallet, verifies `user.active == true`, and issues a 1-hour JWT.
+5. If the user switches accounts or networks in MetaMask during an active session, the frontend terminates the session immediately.
+
+### B. Result Publication Data Flow
+1. Active faculty member selects their assigned class, student, and enters subject marks (up to 12 subjects).
+2. Faculty signs transaction calling `uploadResult(...)`. The contract validates that the student belongs to the faculty's assigned class and records a `Draft` version.
+3. Once satisfied, faculty calls `publishResult(...)`. The status transitions irreversibly to `Published`, emitting a `ResultPublished` event containing the cryptographic result hash.
+
+### C. Correction and Governance Data Flow
+1. Once published, marks cannot be directly updated by any faculty or administrator.
+2. If a revaluation or correction is needed, the faculty calls `requestCorrection(...)` with revised marks and a mandatory justification reason.
+3. The administrator inspects the original and proposed marks side-by-side in the admin portal.
+4. If approved via `approveCorrection(...)`, the contract appends Version 2 to the mapping and updates `currentVersion`. Version 1 remains permanently preserved in the on-chain audit history.
+5. If rejected via `rejectCorrection(requestId, note)`, Version 1 remains active and the rejection note is logged.
+
+---
+
+## 4. Security Measures and Vulnerabilities Addressed
+
+| Vulnerability | Mitigation in this System |
+|---|---|
+| Unauthorized Mark Alteration | Marks are committed to smart contract state; only authorized faculty can upload, and changes require dual approval. |
+| Privilege Escalation by Admin | Separation of duties: The administrator has no contract function to create or edit student marks. |
+| Score Leakage on Public Log | Privacy-preserving events: `ResultDrafted`, `ResultPublished`, and `CorrectionApproved` emit only cryptographic hashes, not raw scores. |
+| Sybil and Identity Spoofing | Two-way bijection: One ID maps to exactly one wallet address, and one wallet maps to exactly one ID on-chain. |
+| Account Takeover / Brute Force | Generic auth errors, 5-minute single-use nonce challenge, 15-minute account lock after 5 failed password attempts. |
+| Batch Injection Attacks | Maximum batch registration limit of 25 records per transaction with intra-batch duplicate detection. |
+| Re-entrancy & Native Value Drain | Contract rejects any native ETH transfers via reverting `receive()` and `fallback()` functions. No payable functions. |
+| Replay Attacks | Nonces are stored with strict timestamps and deleted immediately upon first verification. |
+
+---
+
+## 5. Design Decisions
+
+1. **Why Passwords are Stored Off-Chain**:
+   - Blockchains are public ledgers. Storing passwords, even hashed, on-chain would expose them to dictionary attacks and permanent public archival. Passwords and session nonces are kept in a local SQLite database secured with bcrypt (salt rounds = 10).
+2. **Public Data and Privacy Considerations**:
+   - Examination events broadcast on the blockchain do NOT include raw subject marks. Events emit `resultHash`, `rollNo`, `examId`, and version numbers. This ensures that arbitrary blockchain explorers cannot harvest student grades, while still maintaining full transparency of grade updates.
+3. **Deactivation over Deletion**:
+   - When a faculty member or student leaves the institution, `setUserActive(address, false)` is invoked. Users are never deleted from contract storage, preserving the historical provenance of every result entered by past faculty.
+4. **Draft vs Published Results**:
+   - Drafts allow faculty to enter marks incrementally or collaborate before final sign-off. Students are barred by access control from viewing unpublished draft marks.
+
+---
+
+## 6. Prerequisites
+
+- **Node.js**: Version 20.x or later.
+- **npm**: Version 10.x or later.
+- **MetaMask**: Browser extension installed in Chrome, Brave, or Firefox.
+- **Git**: Installed for version control.
+
+---
+
+## 7. Setup and Run Commands
+
+### 1. Install Dependencies
+Install dependencies for root, backend, and frontend:
+```bash
+# Root dependencies (Hardhat, Toolbox)
+npm install
+
+# Backend dependencies
+cd backend && npm install && cd ..
+
+# Frontend dependencies
+cd frontend && npm install && cd ..
+```
+
+### 2. Configure Environment Variables
+Copy `.env.example` to `.env`:
+```bash
+copy .env.example .env
+```
+Default configuration values:
+- `DEPLOYER_PRIVATE_KEY`: `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80` (Hardhat Account #0)
+- `ADMIN_ID`: `ADMIN001`
+- `ADMIN_PASSWORD`: `Admin@1234`
+- `PORT`: `3001`
+- `JWT_SECRET`: `tamper-proof-exam-secret-key-production`
+
+### 3. Compile Smart Contract
+```bash
+npm run compile
+```
+
+### 4. Run Automated Test Suite
+```bash
+npm run test
+```
+To run tests with gas reporter and code coverage:
+```bash
+npm run coverage
+```
+
+### 5. Start Local Blockchain Node
+In a separate terminal window:
+```bash
+npm run chain
+```
+This launches the Hardhat local node at `http://127.0.0.1:8545` (Chain ID: 31337) with 20 pre-funded test accounts.
+
+### 6. Deploy Contract
+In the main terminal:
+```bash
+npm run deploy
+```
+This compiles the contract, deploys `ExamResultRegistry`, and writes the address, ABI, and chain configuration directly to:
+- `frontend/src/contracts/ExamResultRegistry.json`
+- `backend/src/contracts/ExamResultRegistry.json`
+
+### 7. Seed Demo Data (Optional)
+To register sample faculty and students and publish a demo result:
+```bash
+npm run seed
+```
+
+### 8. Start Backend & Frontend
+You can launch both concurrently:
+```bash
+npm run dev
+```
+Or start them individually:
+- Backend: `npm run backend` (runs on `http://localhost:3001`)
+- Frontend: `npm run frontend` (runs on `http://localhost:5173`)
+
+---
+
+## 8. MetaMask Configuration
+
+1. Open MetaMask and click the Network selector.
+2. Add a new manual network:
+   - **Network Name**: Hardhat Local
+   - **RPC URL**: `http://127.0.0.1:8545`
+   - **Chain ID**: `31337`
+   - **Currency Symbol**: `ETH`
+3. Import the default accounts using their private keys:
+   - **Admin (Account #0)**: `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80`
+   - **Faculty 1 (Account #1)**: `0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d`
+   - **Faculty 2 (Account #2)**: `0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a`
+   - **Student 1 (Account #3)**: `0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6`
+   - **Student 2 (Account #4)**: `0x47e179ec3427449b3b9c1b4ee3c3149ce500e45b3f75a2f314f26c17028d10ee`
+
+---
+
+## 9. Deploying to Sepolia Testnet
+
+1. Obtain a Sepolia RPC URL from Infura or Alchemy.
+2. Obtain testnet Sepolia ETH from a faucet for your deployment wallet.
+3. In `.env`, configure:
+   ```env
+   SEPOLIA_RPC_URL=https://sepolia.infura.io/v3/YOUR_INFURA_KEY
+   SEPOLIA_PRIVATE_KEY=0xYOUR_SEPOLIA_PRIVATE_KEY
+   ```
+4. Deploy to Sepolia:
+   ```bash
+   npm run deploy:sepolia
+   ```
+
+---
+
+## 10. Sample CSV File Formats
+
+### Faculty Import (`samples/faculty.csv`)
+Columns: `publicKey`, `id`, `name`, `role`, `class`
+```csv
+publicKey,id,name,role,class
+0x70997970C51812dc3A010C7d01b50e0d17dc79C8,FAC001,Dr. Rahul Sharma,FACULTY,SE-COMP;TE-COMP
+0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC,FAC002,Prof. Anjali Desai,FACULTY,FE-COMP;SE-IT
+```
+
+### Student Import (`samples/students.csv`)
+Columns: `publicKey`, `rollNo`, `name`, `class`
+```csv
+publicKey,rollNo,name,class
+0x90F79bf6EB2c4f870365E785982E1f101E93b906,COMP2024001,Amit Patil,SE-COMP
+0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65,COMP2024002,Sneha Kulkarni,SE-COMP
+0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc,IT2024001,Rohan Joshi,SE-IT
+```
+
+### Results Import (`samples/results.csv`)
+Columns: `rollNo`, `examId`, `subjectCode`, `marks`, `maxMarks`
+```csv
+rollNo,examId,subjectCode,marks,maxMarks
+COMP2024001,SEM3-DEC2025,DSA,82,100
+COMP2024001,SEM3-DEC2025,OS,74,100
+COMP2024001,SEM3-DEC2025,DBMS,88,100
+COMP2024001,SEM3-DEC2025,DM,91,100
+```
+
+---
+
+## 11. Advantages Over Centralized Systems
+
+1. **Guaranteed Immutability**: No individual, including server root administrators or database owners, can alter an existing published result without triggering a public on-chain event.
+2. **Dual-Governance Accountability**: Grade updates require faculty initiation followed by administrative approval. Every approval creates a new version while locking past versions.
+3. **Public Mathematical Verification**: Anyone can independently verify a result slip by calculating `keccak256(abi.encode(...))` and calling `verifyResult(...)`. No registration or payment is required.
+4. **Permanent Audit Trail**: Every status change, class assignment, publication, and correction is permanently timestamped on the blockchain ledger.
+5. **No Single Point of Failure**: Examination records remain accessible even if the institutional web portal goes offline, as data resides across the distributed Ethereum network.
+
+---
+
+## 12. Limitations
+
+1. **Transaction Latency and Gas Costs**: Every on-chain operation requires gas fees and block inclusion time. In public production networks like Ethereum mainnet, batching or Layer 2 rollups (such as Arbitrum or Polygon) would be recommended to minimize gas costs.
+2. **Private Key Management**: Users must safeguard their private keys. If a student or faculty member loses their wallet key, an administrator must update the on-chain mapping to assign a new wallet address.
+3. **Storage Costs on Ethereum**: Large files (such as exam answer booklet PDFs) are too costly to store directly on-chain. This system stores structured marks and cryptographic hashes on-chain, while large supplementary documents would typically be anchored via IPFS hashes.
