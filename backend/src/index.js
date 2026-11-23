@@ -1,0 +1,116 @@
+'use strict';
+
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env') });
+
+const express = require('express');
+const helmet = require('helmet');
+const cors = require('cors');
+const rateLimit = require('express-rate-limit');
+let bcrypt;
+try {
+  bcrypt = require('bcrypt');
+} catch (e) {
+  bcrypt = require('bcryptjs');
+}
+const db = require('./db');
+const logger = require('./logger');
+
+const authRoutes = require('./routes/auth');
+const adminRoutes = require('./routes/admin');
+
+// --------------- Validate required env vars ---------------
+
+const REQUIRED_ENV = ['JWT_SECRET', 'ADMIN_ID', 'ADMIN_PASSWORD'];
+for (const key of REQUIRED_ENV) {
+  if (!process.env[key]) {
+    logger.error(`Missing required environment variable: ${key}`);
+    process.exit(1);
+  }
+}
+
+// --------------- App setup ---------------
+
+const app = express();
+
+app.use(helmet());
+
+app.use(cors({
+  origin: 'http://localhost:5173',
+  credentials: true,
+}));
+
+app.use(express.json({ limit: '1mb' }));
+
+// Global rate limiter
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests, please try again later' },
+});
+app.use(limiter);
+
+// Stricter rate limit for auth endpoints
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many authentication attempts, please try again later' },
+});
+app.use('/api/auth', authLimiter);
+
+// --------------- Routes ---------------
+
+app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
+
+// Health check
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// 404 handler
+app.use((_req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
+// Global error handler
+app.use((err, _req, res, _next) => {
+  logger.error('Unhandled error', { error: err.message, stack: err.stack });
+  res.status(500).json({ error: 'Internal server error' });
+});
+
+// --------------- Seed admin ---------------
+
+function seedAdmin() {
+  const adminId = process.env.ADMIN_ID;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+
+  const existing = db.prepare('SELECT id FROM users WHERE id = ?').get(adminId);
+  if (existing) {
+    logger.info('Admin account already exists', { adminId });
+    return;
+  }
+
+  const hash = bcrypt.hashSync(adminPassword, 10);
+
+  db.prepare(`
+    INSERT INTO users (id, password_hash, role, wallet, must_change_password)
+    VALUES (?, ?, 'admin', NULL, 0)
+  `).run(adminId, hash);
+
+  logger.info('Admin account seeded', { adminId });
+}
+
+seedAdmin();
+
+// --------------- Start server ---------------
+
+const PORT = parseInt(process.env.PORT, 10) || 3001;
+
+app.listen(PORT, () => {
+  logger.info('Server started', { port: PORT });
+});
