@@ -193,7 +193,7 @@ export default function RegisterStudents() {
                 errors.push({ row: rowNum, reason: `Wallet ${rowWallet} already registered on-chain` });
                 continue;
               }
-            } catch {}
+            } catch { }
           }
 
           // Check email uniqueness against backend database
@@ -204,7 +204,7 @@ export default function RegisterStudents() {
               errors.push({ row: rowNum, reason: `Email ${rowEmail} is already registered in system` });
               continue;
             }
-          } catch {}
+          } catch { }
 
           seenWallets.add(rowWallet.toLowerCase());
           seenRolls.add(rowRoll.toLowerCase());
@@ -325,8 +325,8 @@ export default function RegisterStudents() {
       setInvitationResults((prev) =>
         prev
           ? prev.map((item) =>
-              item.id === id ? { ...item, status: data.status, failureReason: data.failureReason } : item
-            )
+            item.id === id ? { ...item, status: data.status, failureReason: data.failureReason } : item
+          )
           : null
       );
       setSuccess(`Invitation resent to ${id}. Status: ${data.status}`);
@@ -409,15 +409,14 @@ export default function RegisterStudents() {
                     </td>
                     <td>
                       <span
-                        className={`badge ${
-                          inv.status === 'Sent'
-                            ? 'badge--success'
-                            : inv.status === 'Activated'
+                        className={`badge ${inv.status === 'Sent'
+                          ? 'badge--success'
+                          : inv.status === 'Activated'
                             ? 'badge--info'
                             : inv.status === 'Failed'
-                            ? 'badge--error'
-                            : 'badge--warning'
-                        }`}
+                              ? 'badge--error'
+                              : 'badge--warning'
+                          }`}
                       >
                         {inv.status}
                       </span>

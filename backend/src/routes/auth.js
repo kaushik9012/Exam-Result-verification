@@ -246,11 +246,17 @@ router.post('/verify', async (req, res) => {
       }
     }
 
-    if (
-      !onChainWallet ||
-      onChainWallet === ethers.ZeroAddress ||
-      recoveredAddress.toLowerCase() !== onChainWallet.toLowerCase()
-    ) {
+    if (!onChainWallet || onChainWallet === ethers.ZeroAddress) {
+      logger.warn('Signature verification failed: user not registered on-chain', {
+        userId: user.id,
+      });
+      clearNonce.run(user.id);
+      return res.status(403).json({
+        error: `User ID ${user.id} is not registered on the blockchain. Please contact the administrator to complete on-chain registration.`,
+      });
+    }
+
+    if (recoveredAddress.toLowerCase() !== onChainWallet.toLowerCase()) {
       logger.warn('Signature verification failed: wallet mismatch', {
         userId: user.id,
         recovered: recoveredAddress,
@@ -258,7 +264,7 @@ router.post('/verify', async (req, res) => {
       });
       clearNonce.run(user.id);
       return res.status(403).json({
-        error: `Connected MetaMask account (${recoveredAddress.slice(0, 6)}...${recoveredAddress.slice(-4)}) does not match registered on-chain wallet (${onChainWallet ? onChainWallet.slice(0, 6) + '...' + onChainWallet.slice(-4) : 'none'})`,
+        error: `Connected MetaMask account (${recoveredAddress.slice(0, 6)}...${recoveredAddress.slice(-4)}) does not match registered on-chain wallet (${onChainWallet.slice(0, 6)}...${onChainWallet.slice(-4)})`,
       });
     }
 
