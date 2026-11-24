@@ -11,18 +11,30 @@ try {
 const jwt = require('jsonwebtoken');
 const { ethers } = require('ethers');
 const { z } = require('zod');
+const rateLimit = require('express-rate-limit');
 const db = require('../db');
 const { getContract } = require('../contract');
 const { authenticate } = require('../middleware/auth');
+const { sendActivationEmail } = require('../mailer');
 const logger = require('../logger');
 
 const router = Router();
 
-const SALT_ROUNDS = 10;
+const BCRYPT_COST = 12;
 const NONCE_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
-const LOCKOUT_MS = 15 * 60 * 1000;     // 15 minutes
+const TOKEN_EXPIRY_MS = 48 * 60 * 60 * 1000; // 48 hours
+const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_FAILED = 5;
 const JWT_EXPIRY = '1h';
+
+// Rate limiters
+const forgotPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: 'Too many password reset requests. Please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 // --------------- Zod Schemas ---------------
 
@@ -36,14 +48,34 @@ const verifySchema = z.object({
   signature: z.string().min(1),
 });
 
+const activateStartSchema = z.object({
+  token: z.string().min(1),
+});
+
+const activateCompleteSchema = z.object({
+  token: z.string().min(1),
+  signature: z.string().min(1),
+  newPassword: z.string().min(8),
+});
+
+const forgotPasswordSchema = z.object({
+  id: z.string().min(1),
+});
+
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(8),
 });
 
+// Helper for password strength: minimum 8 characters, at least one letter and one digit
+function isStrongPassword(pwd) {
+  return typeof pwd === 'string' && pwd.length >= 8 && /[A-Za-z]/.test(pwd) && /\d/.test(pwd);
+}
+
 // --------------- Prepared Statements ---------------
 
 const findUser = db.prepare('SELECT * FROM users WHERE id = ?');
+const findUserByEmail = db.prepare('SELECT * FROM users WHERE email = ?');
 
 const updateFailedAttempts = db.prepare(
   'UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?'
@@ -62,8 +94,40 @@ const clearNonce = db.prepare(
   'UPDATE users SET nonce = NULL, nonce_expires = NULL WHERE id = ?'
 );
 
-const updatePassword = db.prepare(
-  'UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?'
+const findValidToken = db.prepare(
+  'SELECT * FROM activation_tokens WHERE token_hash = ? AND used = 0 AND expires_at > ?'
+);
+
+const markTokenUsed = db.prepare(
+  'UPDATE activation_tokens SET used = 1 WHERE token_hash = ?'
+);
+
+const invalidateTokensForUser = db.prepare(
+  'UPDATE activation_tokens SET used = 1 WHERE id = ?'
+);
+
+const insertActivationToken = db.prepare(
+  'INSERT INTO activation_tokens (id, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, 0, ?)'
+);
+
+const activateUserPassword = db.prepare(
+  `UPDATE users
+     SET password_hash   = ?,
+         status          = 'Activated',
+         failed_attempts = 0,
+         locked_until    = 0,
+         nonce           = NULL,
+         nonce_expires   = NULL
+   WHERE id = ?`
+);
+
+const updatePasswordAndVersion = db.prepare(
+  `UPDATE users
+     SET password_hash = ?,
+         token_version = token_version + 1,
+         failed_attempts = 0,
+         locked_until = 0
+   WHERE id = ?`
 );
 
 // --------------- POST /api/auth/login ---------------
@@ -87,6 +151,14 @@ router.post('/login', (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
+  // User must be activated before logging in
+  if (!user.password_hash || user.status === 'Pending' || user.status === 'Not activated') {
+    const attempts = (user.failed_attempts || 0) + 1;
+    const lockedUntil = attempts >= MAX_FAILED ? Date.now() + LOCKOUT_MS : 0;
+    updateFailedAttempts.run(attempts, lockedUntil, id);
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
+
   const passwordValid = bcrypt.compareSync(password, user.password_hash);
 
   if (!passwordValid) {
@@ -102,7 +174,7 @@ router.post('/login', (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  // Success -- generate nonce
+  // Success -- generate single-use nonce for wallet signature
   const nonce = crypto.randomBytes(32).toString('hex');
   const nonceExpires = Date.now() + NONCE_EXPIRY_MS;
 
@@ -115,7 +187,6 @@ router.post('/login', (req, res) => {
   return res.json({
     nonce: nonceMessage,
     message: nonceMessage,
-    requirePasswordChange: Boolean(user.must_change_password),
   });
 });
 
@@ -162,7 +233,9 @@ router.post('/verify', async (req, res) => {
         onChain: onChainWallet,
       });
       clearNonce.run(id);
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(403).json({
+        error: `Connected MetaMask account (${recoveredAddress.slice(0, 6)}...${recoveredAddress.slice(-4)}) does not match registered on-chain wallet (${onChainWallet ? onChainWallet.slice(0, 6) + '...' + onChainWallet.slice(-4) : 'none'})`,
+      });
     }
 
     // Verify user is active on-chain
@@ -171,15 +244,15 @@ router.post('/verify', async (req, res) => {
     if (!onChainUser || !isUserActive) {
       logger.warn('On-chain user is not active', { userId: id, wallet: onChainWallet });
       clearNonce.run(id);
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(403).json({ error: 'Account is deactivated on-chain' });
     }
 
     // Clear nonce (single-use)
     clearNonce.run(id);
 
-    // Issue JWT
+    // Issue JWT with tokenVersion to enforce immediate revocation on password reset
     const token = jwt.sign(
-      { id: user.id, role: user.role, wallet: onChainWallet },
+      { id: user.id, role: user.role, wallet: onChainWallet, tokenVersion: user.token_version },
       process.env.JWT_SECRET,
       { expiresIn: JWT_EXPIRY }
     );
@@ -191,11 +264,210 @@ router.post('/verify', async (req, res) => {
       role: user.role,
       wallet: onChainWallet,
       name: onChainUser.name || id,
-      mustChangePassword: Boolean(user.must_change_password),
+      id: user.id,
     });
   } catch (err) {
     logger.error('Verify error', { userId: id, error: err.message });
     return res.status(500).json({ error: 'Authentication failed' });
+  }
+});
+
+// --------------- POST /api/auth/activate/start ---------------
+
+router.post('/activate/start', async (req, res) => {
+  const parsed = activateStartSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Activation link is invalid or expired' });
+  }
+
+  const { token } = parsed.data;
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+  const tokenRecord = findValidToken.get(tokenHash, Date.now());
+  if (!tokenRecord) {
+    return res.status(400).json({ error: 'Activation link is invalid or expired' });
+  }
+
+  const user = findUser.get(tokenRecord.id);
+  if (!user) {
+    return res.status(400).json({ error: 'Activation link is invalid or expired' });
+  }
+
+  try {
+    const contract = getContract();
+    const onChainWallet = await contract.getWalletById(user.id);
+
+    if (!onChainWallet || onChainWallet === ethers.ZeroAddress) {
+      return res.status(400).json({ error: 'Activation link is invalid or expired' });
+    }
+
+    const onChainUser = await contract.getUser(onChainWallet);
+    const isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
+
+    if (!onChainUser || !isUserActive) {
+      return res.status(400).json({ error: 'Activation link is invalid or expired' });
+    }
+
+    // Generate single-use nonce for wallet signature (5 min expiry)
+    const nonce = crypto.randomBytes(32).toString('hex');
+    const nonceExpires = Date.now() + NONCE_EXPIRY_MS;
+
+    db.prepare('UPDATE users SET nonce = ?, nonce_expires = ? WHERE id = ?').run(
+      nonce,
+      nonceExpires,
+      user.id
+    );
+
+    const nonceMessage = `Sign this message to activate your account: ${nonce}`;
+
+    return res.json({
+      message: nonceMessage,
+      expectedWallet: onChainWallet,
+      id: user.id,
+      name: onChainUser.name || user.id,
+    });
+  } catch (err) {
+    logger.error('Activate start error', { error: err.message });
+    return res.status(400).json({ error: 'Activation link is invalid or expired' });
+  }
+});
+
+// --------------- POST /api/auth/activate/complete ---------------
+
+router.post('/activate/complete', async (req, res) => {
+  const parsed = activateCompleteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid activation data' });
+  }
+
+  const { token, signature, newPassword } = parsed.data;
+
+  if (!isStrongPassword(newPassword)) {
+    return res.status(400).json({
+      error: 'Password must be at least 8 characters long and contain at least one letter and one number',
+    });
+  }
+
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const tokenRecord = findValidToken.get(tokenHash, Date.now());
+
+  if (!tokenRecord) {
+    return res.status(400).json({ error: 'Activation link is invalid or expired' });
+  }
+
+  const user = findUser.get(tokenRecord.id);
+  if (!user || !user.nonce || !user.nonce_expires) {
+    return res.status(400).json({ error: 'Activation session expired. Please open the link again.' });
+  }
+
+  if (user.nonce_expires < Date.now()) {
+    clearNonce.run(user.id);
+    return res.status(400).json({ error: 'Activation session expired. Please open the link again.' });
+  }
+
+  try {
+    const nonceMessage = `Sign this message to activate your account: ${user.nonce}`;
+    const recoveredAddress = ethers.verifyMessage(nonceMessage, signature);
+
+    const contract = getContract();
+    const onChainWallet = await contract.getWalletById(user.id);
+
+    if (
+      !onChainWallet ||
+      onChainWallet === ethers.ZeroAddress ||
+      recoveredAddress.toLowerCase() !== onChainWallet.toLowerCase()
+    ) {
+      clearNonce.run(user.id);
+      return res.status(403).json({
+        error: `Signature must be created with your registered wallet (${onChainWallet ? onChainWallet.slice(0, 6) + '...' + onChainWallet.slice(-4) : 'none'})`,
+      });
+    }
+
+    const onChainUser = await contract.getUser(onChainWallet);
+    const isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
+
+    if (!onChainUser || !isUserActive) {
+      clearNonce.run(user.id);
+      return res.status(403).json({ error: 'Account is deactivated on-chain' });
+    }
+
+    // Mark token as used
+    markTokenUsed.run(tokenHash);
+
+    // Hash password with bcrypt cost 12
+    const hash = bcrypt.hashSync(newPassword, BCRYPT_COST);
+
+    // Activate user
+    activateUserPassword.run(hash, user.id);
+
+    logger.info('User account successfully activated', { userId: user.id });
+
+    return res.json({ message: 'Account activated successfully. You can now log in.' });
+  } catch (err) {
+    logger.error('Activate complete error', { error: err.message });
+    return res.status(500).json({ error: 'Account activation failed' });
+  }
+});
+
+// --------------- POST /api/auth/forgot-password ---------------
+
+router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
+  const parsed = forgotPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid request body' });
+  }
+
+  const { id } = parsed.data;
+  const GENERIC_RESPONSE = {
+    message: 'If an account exists with this ID, an activation link has been sent to the registered email address.',
+  };
+
+  const user = findUser.get(id);
+  if (!user || !user.email) {
+    // Return generic response without revealing account existence
+    return res.json(GENERIC_RESPONSE);
+  }
+
+  try {
+    const contract = getContract();
+    const onChainWallet = await contract.getWalletById(id);
+
+    if (!onChainWallet || onChainWallet === ethers.ZeroAddress) {
+      return res.json(GENERIC_RESPONSE);
+    }
+
+    const onChainUser = await contract.getUser(onChainWallet);
+    const isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
+
+    if (!onChainUser || !isUserActive) {
+      return res.json(GENERIC_RESPONSE);
+    }
+
+    // Invalidate previous tokens
+    invalidateTokensForUser.run(id);
+
+    // Generate new 32-byte token
+    const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const expiresAt = Date.now() + TOKEN_EXPIRY_MS;
+
+    insertActivationToken.run(id, tokenHash, expiresAt, Date.now());
+
+    // Send email
+    await sendActivationEmail({
+      email: user.email,
+      name: onChainUser.name || id,
+      id,
+      token,
+      wallet: onChainWallet,
+    });
+
+    db.prepare('UPDATE users SET last_invited_at = ? WHERE id = ?').run(Date.now(), id);
+
+    return res.json(GENERIC_RESPONSE);
+  } catch (err) {
+    logger.error('Forgot password error', { error: err.message });
+    return res.json(GENERIC_RESPONSE);
   }
 });
 
@@ -205,14 +477,14 @@ router.post('/change-password', authenticate, (req, res) => {
   const parsed = changePasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
-      error: 'New password must be at least 8 characters',
+      error: 'New password must be at least 8 characters long',
     });
   }
 
   const { currentPassword, newPassword } = parsed.data;
   const user = findUser.get(req.user.id);
 
-  if (!user) {
+  if (!user || !user.password_hash) {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
@@ -221,10 +493,20 @@ router.post('/change-password', authenticate, (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  const hash = bcrypt.hashSync(newPassword, SALT_ROUNDS);
-  updatePassword.run(hash, req.user.id);
+  if (newPassword === currentPassword) {
+    return res.status(400).json({ error: 'New password must differ from the old password' });
+  }
 
-  logger.info('Password changed', { userId: req.user.id });
+  if (!isStrongPassword(newPassword)) {
+    return res.status(400).json({
+      error: 'New password must contain at least one letter and one number',
+    });
+  }
+
+  const hash = bcrypt.hashSync(newPassword, BCRYPT_COST);
+  updatePasswordAndVersion.run(hash, req.user.id);
+
+  logger.info('Password changed by user, tokenVersion incremented', { userId: req.user.id });
 
   return res.json({ message: 'Password changed successfully' });
 });

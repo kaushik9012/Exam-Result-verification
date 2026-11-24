@@ -19,8 +19,13 @@ export default function ChangePassword() {
     setError('');
     setSuccess('');
 
-    if (newPassword.length < 8) {
-      setError('New password must be at least 8 characters long.');
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setError('New password must be at least 8 characters long and contain at least one letter and one digit.');
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      setError('New password must differ from current password.');
       return;
     }
 
@@ -51,9 +56,7 @@ export default function ChangePassword() {
       <div className="login-card">
         <h1 className="login-card__title">Change Password</h1>
         <p className="login-card__subtitle">
-          {user?.mustChangePassword
-            ? 'First-time login: you are required to set a new password before proceeding.'
-            : 'Update your account password'}
+          Update your account password
         </p>
 
         <ErrorMessage error={error} />
@@ -61,7 +64,7 @@ export default function ChangePassword() {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label htmlFor="currentPassword">Current / Temporary Password</label>
+            <label htmlFor="currentPassword">Current Password</label>
             <input
               id="currentPassword"
               type="password"
@@ -74,7 +77,7 @@ export default function ChangePassword() {
           </div>
 
           <div className="form-group">
-            <label htmlFor="newPassword">New Password (minimum 8 characters)</label>
+            <label htmlFor="newPassword">New Password (minimum 8 characters, letter and digit)</label>
             <input
               id="newPassword"
               type="password"
@@ -102,7 +105,7 @@ export default function ChangePassword() {
           <button
             type="submit"
             className="btn btn--primary"
-            style={{ width: '100%', justifyContent: 'center', marginTop: '1rem' }}
+            style={{ width: '100%', marginTop: '0.5rem' }}
             disabled={loading}
           >
             {loading ? <span className="spinner"></span> : 'Update Password'}

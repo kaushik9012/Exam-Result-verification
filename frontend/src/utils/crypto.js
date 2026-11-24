@@ -13,11 +13,48 @@ export function computeResultHash(rollNo, examId, subjects, marks, maxMarks) {
   return ethers.keccak256(encoded);
 }
 
+// Error selectors generated from Solidity custom errors
+const CUSTOM_ERROR_SELECTORS = {
+  '0x71fe185b': 'This wallet address is already registered in the system (DuplicateWallet).',
+  '0xe13cb1d3': 'This ID or roll number is already registered (DuplicateId).',
+  '0x82b42900': 'You do not have permission to perform this action (Unauthorized).',
+  '0xd92e233d': 'Wallet address cannot be zero (ZeroAddress).',
+  '0x41ab9485': 'The contract admin wallet cannot be registered as another role (AdminCannotBeRegistered).',
+  '0xbb4be2a7': 'User record not found on the blockchain (UserNotFound).',
+  '0x0c99b844': 'This user account is currently deactivated (UserInactive).',
+  '0x6424e4d6': 'This class is not assigned to your faculty account (ClassNotAssigned).',
+  '0xa553c6e9': 'Invalid class code format. Use uppercase alphanumeric characters and hyphens (InvalidClassFormat).',
+  '0x3b99b53d': 'Data array lengths do not match (ArrayLengthMismatch).',
+  '0x3d0dc823': 'Cannot submit an empty list (EmptyArray).',
+  '0xa4a2829d': 'Maximum 12 subjects allowed per result (TooManySubjects).',
+  '0x4523bb80': 'Marks obtained cannot exceed maximum marks (MarksExceedMax).',
+  '0x33446b84': 'Maximum marks must be between 1 and 1000 (InvalidMaxMarks).',
+  '0x3a48e77c': 'Batch size exceeds the maximum limit of 25 records (BatchTooLarge).',
+  '0x81e9f140': 'No result record found for this student and exam (ResultNotFound).',
+  '0x685fc346': 'This result has already been published. Any changes require a formal correction request (ResultAlreadyPublished).',
+  '0x64cb7a3e': 'This result has not been published yet (ResultNotPublished).',
+  '0x5a23075c': 'Correction request not found (CorrectionNotFound).',
+  '0x1a87e38f': 'This correction request has already been processed (CorrectionAlreadyProcessed).',
+  '0x17c9135a': 'The contract does not accept direct Ether payments (NoEtherAccepted).',
+  '0x6d2c4740': 'This class is already assigned to this faculty (ClassAlreadyAssigned).',
+};
+
 /**
  * Maps custom contract errors and RPC errors to human-readable messages.
  */
 export function mapContractError(error) {
   if (!error) return 'An unknown error occurred.';
+
+  // Check for hex error selector in error data or message
+  const rawData = error.data || (error.info && error.info.error && error.info.error.data) || '';
+  for (const [selector, friendlyMsg] of Object.entries(CUSTOM_ERROR_SELECTORS)) {
+    if (typeof rawData === 'string' && rawData.toLowerCase().startsWith(selector.toLowerCase())) {
+      return friendlyMsg;
+    }
+    if (typeof error.message === 'string' && error.message.toLowerCase().includes(selector.toLowerCase())) {
+      return friendlyMsg;
+    }
+  }
 
   const message = error.message || error.toString();
 

@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { mapContractError } from '../../utils/crypto';
 import { TxPanel, ErrorMessage, SuccessMessage } from '../../components/shared';
 import Papa from 'papaparse';
-import { Download, Upload } from 'lucide-react';
+import { Download, Send, RotateCw } from 'lucide-react';
 import { ethers } from 'ethers';
 
 export default function RegisterFaculty() {
@@ -15,29 +15,48 @@ export default function RegisterFaculty() {
   const [id, setId] = useState('');
   const [name, setName] = useState('');
   const [classes, setClasses] = useState('');
+  const [email, setEmail] = useState('');
 
   const [parsedRows, setParsedRows] = useState([]);
   const [validationErrors, setValidationErrors] = useState([]);
   const [txState, setTxState] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [credentials, setCredentials] = useState(null);
+  const [invitationResults, setInvitationResults] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   const handleManualSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
-    setCredentials(null);
+    setInvitationResults(null);
     setTxState({ status: 'pending' });
     setIsSubmitting(true);
 
     try {
       if (!contract) throw new Error('Contract not connected');
 
-      const classList = classes.split(';').map(c => c.trim().toUpperCase()).filter(Boolean);
+      const classList = classes
+        .split(';')
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
       if (classList.length === 0) throw new Error('Provide at least one class code (e.g. SE-COMP)');
 
+      const cleanEmail = email.trim().toLowerCase();
+      if (!emailRegex.test(cleanEmail)) {
+        throw new Error('Please enter a valid email address');
+      }
+
+      // Check if email already registered in backend
+      const checkRes = await authFetch(`/api/admin/check-email?email=${encodeURIComponent(cleanEmail)}`);
+      const checkData = await checkRes.json();
+      if (checkData.exists) {
+        throw new Error(`Email ${cleanEmail} is already registered to user ${checkData.user?.id || ''}`);
+      }
+
+      // On-chain registration (emails are NEVER written on-chain)
       const tx = await contract.registerFaculty(wallet.trim(), id.trim(), name.trim(), classList);
       const receipt = await tx.wait();
 
@@ -48,24 +67,50 @@ export default function RegisterFaculty() {
         gasUsed: receipt.gasUsed,
       });
 
-      // Issue credentials via backend
-      const res = await authFetch('/api/admin/credentials', {
-        method: 'POST',
-        body: JSON.stringify({
-          users: [{ id: id.trim(), wallet: wallet.trim(), role: 'faculty' }],
-        }),
-      });
-      const credData = await res.json();
-      if (!res.ok) throw new Error(credData.error || 'Failed to issue temporary credentials');
+      // Send email invitation via backend
+      let deliveryStatus = 'Pending';
+      let failureReason = null;
+      try {
+        const res = await authFetch('/api/admin/invitations', {
+          method: 'POST',
+          body: JSON.stringify({
+            users: [{ id: id.trim(), email: cleanEmail }],
+          }),
+        });
+        const invData = await res.json();
+        if (invData.results && invData.results.length > 0) {
+          deliveryStatus = invData.results[0].status;
+          failureReason = invData.results[0].failureReason;
+        }
+      } catch (invErr) {
+        deliveryStatus = 'Failed';
+        failureReason = invErr.message || 'Failed to dispatch email';
+      }
 
-      setCredentials(credData.credentials);
-      setSuccess('Faculty registered on-chain and credentials issued successfully.');
+      setInvitationResults([
+        {
+          id: id.trim(),
+          name: name.trim(),
+          classes: classList.join('; '),
+          email: cleanEmail,
+          wallet: wallet.trim(),
+          status: deliveryStatus,
+          failureReason,
+        },
+      ]);
+
+      if (deliveryStatus === 'Sent') {
+        setSuccess('Faculty registered on blockchain and activation invitation emailed successfully.');
+      } else {
+        setSuccess('Faculty registered on blockchain. Email invitation dispatch failed or requires SMTP configuration.');
+      }
 
       // Reset form
       setWallet('');
       setId('');
       setName('');
       setClasses('');
+      setEmail('');
     } catch (err) {
       const msg = mapContractError(err);
       setError(msg);
@@ -82,7 +127,7 @@ export default function RegisterFaculty() {
     setError('');
     setValidationErrors([]);
     setParsedRows([]);
-    setCredentials(null);
+    setInvitationResults(null);
 
     Papa.parse(file, {
       header: true,
@@ -93,19 +138,24 @@ export default function RegisterFaculty() {
         const valid = [];
         const seenWallets = new Set();
         const seenIds = new Set();
+        const seenEmails = new Set();
         const readC = contract || getReadContract();
 
         for (let i = 0; i < rows.length; i++) {
           const r = rows[i];
-          const rowNum = i + 2; // CSV 1-based line counting
+          const rowNum = i + 2; // 1-based header offset
           const rowWallet = (r.publicKey || r.wallet || '').trim();
           const rowId = (r.id || '').trim();
           const rowName = (r.name || '').trim();
           const rowRole = (r.role || '').trim().toUpperCase();
-          const rowClasses = (r.class || r.classes || '').split(';').map(c => c.trim().toUpperCase()).filter(Boolean);
+          const rowClasses = (r.class || r.classes || '')
+            .split(';')
+            .map((c) => c.trim().toUpperCase())
+            .filter(Boolean);
+          const rowEmail = (r.email || '').trim().toLowerCase();
 
           if (!ethers.isAddress(rowWallet)) {
-            errors.push({ row: rowNum, reason: `Invalid checksum or address: ${rowWallet}` });
+            errors.push({ row: rowNum, reason: `Invalid address: ${rowWallet}` });
             continue;
           }
           if (rowRole !== 'FACULTY') {
@@ -124,12 +174,20 @@ export default function RegisterFaculty() {
             errors.push({ row: rowNum, reason: 'Must specify at least one class' });
             continue;
           }
+          if (!rowEmail || !emailRegex.test(rowEmail)) {
+            errors.push({ row: rowNum, reason: `Invalid email address format: ${rowEmail || '(empty)'}` });
+            continue;
+          }
           if (seenWallets.has(rowWallet.toLowerCase())) {
             errors.push({ row: rowNum, reason: `Duplicate wallet in file: ${rowWallet}` });
             continue;
           }
           if (seenIds.has(rowId.toLowerCase())) {
             errors.push({ row: rowNum, reason: `Duplicate ID in file: ${rowId}` });
+            continue;
+          }
+          if (seenEmails.has(rowEmail)) {
+            errors.push({ row: rowNum, reason: `Duplicate email in file: ${rowEmail}` });
             continue;
           }
 
@@ -149,14 +207,26 @@ export default function RegisterFaculty() {
             } catch {}
           }
 
+          // Check email uniqueness against backend database
+          try {
+            const checkRes = await authFetch(`/api/admin/check-email?email=${encodeURIComponent(rowEmail)}`);
+            const checkData = await checkRes.json();
+            if (checkData.exists) {
+              errors.push({ row: rowNum, reason: `Email ${rowEmail} is already registered in system` });
+              continue;
+            }
+          } catch {}
+
           seenWallets.add(rowWallet.toLowerCase());
           seenIds.add(rowId.toLowerCase());
+          seenEmails.add(rowEmail);
           valid.push({
             row: rowNum,
             wallet: rowWallet,
             id: rowId,
             name: rowName,
             classes: rowClasses,
+            email: rowEmail,
           });
         }
 
@@ -171,24 +241,24 @@ export default function RegisterFaculty() {
 
     setError('');
     setSuccess('');
-    setCredentials(null);
+    setInvitationResults(null);
     setTxState({ status: 'pending' });
     setIsSubmitting(true);
 
     try {
       if (!contract) throw new Error('Contract not connected');
 
-      // Max 25 per transaction
       const batchSize = 25;
-      const allIssued = [];
+      const allDispatched = [];
 
       for (let i = 0; i < parsedRows.length; i += batchSize) {
         const batch = parsedRows.slice(i, i + batchSize);
-        const wallets = batch.map(b => b.wallet);
-        const ids = batch.map(b => b.id);
-        const names = batch.map(b => b.name);
-        const classArrays = batch.map(b => b.classes);
+        const wallets = batch.map((b) => b.wallet);
+        const ids = batch.map((b) => b.id);
+        const names = batch.map((b) => b.name);
+        const classArrays = batch.map((b) => b.classes);
 
+        // 1. Submit on-chain batch
         const tx = await contract.registerFacultyBatch(wallets, ids, names, classArrays);
         const receipt = await tx.wait();
 
@@ -199,19 +269,48 @@ export default function RegisterFaculty() {
           gasUsed: receipt.gasUsed,
         });
 
-        // Issue credentials
-        const credUsers = batch.map(b => ({ id: b.id, wallet: b.wallet, role: 'faculty' }));
-        const res = await authFetch('/api/admin/credentials', {
-          method: 'POST',
-          body: JSON.stringify({ users: credUsers }),
-        });
-        const credData = await res.json();
-        if (credData.credentials) {
-          allIssued.push(...credData.credentials);
+        // 2. Dispatch invitations via backend
+        try {
+          const invUsers = batch.map((b) => ({ id: b.id, email: b.email }));
+          const res = await authFetch('/api/admin/invitations', {
+            method: 'POST',
+            body: JSON.stringify({ users: invUsers }),
+          });
+          const invData = await res.json();
+          const resultsMap = {};
+          if (invData.results) {
+            for (const r of invData.results) {
+              resultsMap[r.id] = r;
+            }
+          }
+
+          for (const item of batch) {
+            allDispatched.push({
+              id: item.id,
+              name: item.name,
+              classes: item.classes.join('; '),
+              email: item.email,
+              wallet: item.wallet,
+              status: resultsMap[item.id]?.status || 'Pending',
+              failureReason: resultsMap[item.id]?.failureReason || null,
+            });
+          }
+        } catch (invErr) {
+          for (const item of batch) {
+            allDispatched.push({
+              id: item.id,
+              name: item.name,
+              classes: item.classes.join('; '),
+              email: item.email,
+              wallet: item.wallet,
+              status: 'Failed',
+              failureReason: invErr.message || 'SMTP invitation dispatch failed',
+            });
+          }
         }
       }
 
-      setCredentials(allIssued);
+      setInvitationResults(allDispatched);
       setSuccess(`Successfully registered ${parsedRows.length} faculty on-chain.`);
       setParsedRows([]);
     } catch (err) {
@@ -223,21 +322,59 @@ export default function RegisterFaculty() {
     }
   };
 
-  const downloadCredentialsCSV = () => {
-    if (!credentials) return;
-    const header = ['ID', 'Role', 'TemporaryPassword'];
-    const rows = credentials.map(c => [c.id, c.role, c.temporaryPassword]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [header.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const link = document.createElement('a');
-    link.setAttribute('href', encodeURI(csvContent));
-    link.setAttribute('download', `faculty_credentials_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleResendInvitation = async (id) => {
+    setError('');
+    try {
+      const res = await authFetch('/api/admin/resend-invitation', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to resend invitation');
+
+      setInvitationResults((prev) =>
+        prev
+          ? prev.map((item) =>
+              item.id === id ? { ...item, status: data.status, failureReason: data.failureReason } : item
+            )
+          : null
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to resend invitation');
+    }
+  };
+
+  const handleSendAllPending = async () => {
+    setError('');
+    try {
+      const res = await authFetch('/api/admin/send-all-pending', {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to send pending invitations');
+
+      const statusMap = {};
+      if (data.results) {
+        for (const r of data.results) statusMap[r.id] = r;
+      }
+
+      setInvitationResults((prev) =>
+        prev
+          ? prev.map((item) =>
+              statusMap[item.id]
+                ? { ...item, status: statusMap[item.id].status, failureReason: statusMap[item.id].failureReason }
+                : item
+            )
+          : null
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to send pending invitations');
+    }
   };
 
   const downloadTemplate = () => {
-    const csvContent = 'data:text/csv;charset=utf-8,publicKey,id,name,role,class\n0x70997970C51812dc3A010C7d01b50e0d17dc79C8,FAC001,Dr. Rahul Sharma,FACULTY,SE-COMP;TE-COMP\n';
+    const csvContent =
+      'data:text/csv;charset=utf-8,publicKey,id,name,role,class,email\n0x70997970C51812dc3A010C7d01b50e0d17dc79C8,FAC001,Dr. Rahul Sharma,FACULTY,SE-COMP;TE-COMP,rahul.sharma@example.com\n';
     const link = document.createElement('a');
     link.setAttribute('href', encodeURI(csvContent));
     link.setAttribute('download', 'faculty_template.csv');
@@ -256,32 +393,68 @@ export default function RegisterFaculty() {
       <SuccessMessage message={success} />
       <TxPanel tx={txState} />
 
-      {credentials && (
-        <div className="card" style={{ borderLeft: '4px solid var(--color-success)', marginTop: '1rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h3 className="card__title" style={{ margin: 0 }}>Newly Issued Temporary Credentials</h3>
-            <button className="btn btn--secondary btn--small" onClick={downloadCredentialsCSV}>
-              <Download size={14} /> Download credentials CSV
+      {invitationResults && (
+        <div className="card" style={{ marginTop: '1rem', borderLeft: '4px solid var(--color-accent)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <h3 className="card__title" style={{ margin: 0 }}>
+              Email Invitation Delivery Status
+            </h3>
+            <button className="btn btn--secondary btn--small" onClick={handleSendAllPending}>
+              <Send size={14} /> Send all pending
             </button>
           </div>
           <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginBottom: '1rem' }}>
-            These temporary passwords are displayed ONCE and cannot be recovered later. Download or record them now.
+            Activation links are valid for 48 hours. Users set their own password upon signing with their registered wallet.
           </p>
           <div className="table-container">
             <table>
               <thead>
                 <tr>
-                  <th>Faculty ID</th>
-                  <th>Role</th>
-                  <th>Temporary Password</th>
+                  <th>ID</th>
+                  <th>Name</th>
+                  <th>Class</th>
+                  <th>Email</th>
+                  <th>Wallet</th>
+                  <th>Delivery Status</th>
+                  <th>Details</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {credentials.map(c => (
-                  <tr key={c.id}>
-                    <td>{c.id}</td>
-                    <td>{c.role}</td>
-                    <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{c.temporaryPassword}</td>
+                {invitationResults.map((item) => (
+                  <tr key={item.id}>
+                    <td style={{ fontWeight: 600 }}>{item.id}</td>
+                    <td>{item.name}</td>
+                    <td>{item.classes}</td>
+                    <td>{item.email}</td>
+                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
+                      {item.wallet.slice(0, 6)}...{item.wallet.slice(-4)}
+                    </td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          item.status === 'Sent' || item.status === 'Activated'
+                            ? 'badge--success'
+                            : item.status === 'Failed'
+                            ? 'badge--error'
+                            : 'badge--warning'
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: '0.8rem', color: item.failureReason ? 'var(--color-error)' : 'var(--color-text-secondary)' }}>
+                      {item.failureReason || (item.status === 'Sent' ? 'Email dispatched' : '-')}
+                    </td>
+                    <td>
+                      <button
+                        className="btn btn--secondary btn--small"
+                        onClick={() => handleResendInvitation(item.id)}
+                        title="Resend invitation email"
+                      >
+                        <RotateCw size={12} /> Resend
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -300,7 +473,7 @@ export default function RegisterFaculty() {
               className="form-input"
               placeholder="0x..."
               value={wallet}
-              onChange={e => setWallet(e.target.value)}
+              onChange={(e) => setWallet(e.target.value)}
               required
               disabled={isSubmitting}
             />
@@ -312,7 +485,7 @@ export default function RegisterFaculty() {
               className="form-input"
               placeholder="e.g. FAC001"
               value={id}
-              onChange={e => setId(e.target.value)}
+              onChange={(e) => setId(e.target.value)}
               required
               disabled={isSubmitting}
             />
@@ -324,7 +497,19 @@ export default function RegisterFaculty() {
               className="form-input"
               placeholder="e.g. Dr. Rahul Sharma"
               value={name}
-              onChange={e => setName(e.target.value)}
+              onChange={(e) => setName(e.target.value)}
+              required
+              disabled={isSubmitting}
+            />
+          </div>
+          <div className="form-group">
+            <label>Email Address (stored securely off-chain for activation)</label>
+            <input
+              type="email"
+              className="form-input"
+              placeholder="faculty@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               required
               disabled={isSubmitting}
             />
@@ -336,13 +521,13 @@ export default function RegisterFaculty() {
               className="form-input"
               placeholder="e.g. SE-COMP; TE-COMP"
               value={classes}
-              onChange={e => setClasses(e.target.value)}
+              onChange={(e) => setClasses(e.target.value)}
               required
               disabled={isSubmitting}
             />
           </div>
           <button type="submit" className="btn btn--primary" disabled={isSubmitting}>
-            {isSubmitting ? <span className="spinner"></span> : 'Register Faculty on Blockchain'}
+            {isSubmitting ? <span className="spinner"></span> : 'Register Faculty on Blockchain & Send Invitation'}
           </button>
         </form>
       </div>
@@ -356,7 +541,7 @@ export default function RegisterFaculty() {
         </div>
 
         <div className="form-group">
-          <label>Upload CSV File (columns: publicKey, id, name, role, class)</label>
+          <label>Upload CSV File (columns: publicKey, id, name, role, class, email)</label>
           <input
             type="file"
             accept=".csv"
@@ -390,6 +575,7 @@ export default function RegisterFaculty() {
                     <th>Wallet Address</th>
                     <th>ID</th>
                     <th>Name</th>
+                    <th>Email</th>
                     <th>Classes</th>
                   </tr>
                 </thead>
@@ -400,6 +586,7 @@ export default function RegisterFaculty() {
                       <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>{r.wallet}</td>
                       <td>{r.id}</td>
                       <td>{r.name}</td>
+                      <td>{r.email}</td>
                       <td>{r.classes.join(', ')}</td>
                     </tr>
                   ))}
@@ -413,7 +600,7 @@ export default function RegisterFaculty() {
               onClick={handleBatchSubmit}
               disabled={isSubmitting}
             >
-              {isSubmitting ? <span className="spinner"></span> : `Submit ${parsedRows.length} Faculty to Blockchain`}
+              {isSubmitting ? <span className="spinner"></span> : `Submit ${parsedRows.length} Faculty to Blockchain & Send Invitations`}
             </button>
           </div>
         )}

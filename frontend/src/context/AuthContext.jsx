@@ -22,7 +22,6 @@ export function AuthProvider({ children }) {
             id: payload.id,
             role: payload.role,
             wallet: payload.wallet,
-            mustChangePassword: payload.mustChangePassword || false,
           });
         }
       } catch {
@@ -39,25 +38,50 @@ export function AuthProvider({ children }) {
     }
   }, [account, user]);
 
-  const login = useCallback(async (id, password) => {
-    const res = await fetch(`${API_BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, password }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Login failed');
+  const parseResponse = async (res, defaultErrMsg) => {
+    const text = await res.text();
+    let data;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      throw new Error(
+        res.status === 502 || res.status === 504 || res.status === 500
+          ? 'Backend authentication service is unreachable. Ensure the backend is running on port 3001.'
+          : defaultErrMsg
+      );
+    }
+    if (!res.ok) {
+      throw new Error(data.error || defaultErrMsg);
+    }
     return data;
+  };
+
+  const login = useCallback(async (id, password) => {
+    let res;
+    try {
+      res = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, password }),
+      });
+    } catch {
+      throw new Error('Unable to connect to authentication backend. Ensure backend is running.');
+    }
+    return await parseResponse(res, 'Login failed');
   }, []);
 
   const verify = useCallback(async (id, signature) => {
-    const res = await fetch(`${API_BASE}/auth/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, signature }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Verification failed');
+    let res;
+    try {
+      res = await fetch(`${API_BASE}/auth/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, signature }),
+      });
+    } catch {
+      throw new Error('Unable to connect to authentication backend.');
+    }
+    const data = await parseResponse(res, 'Verification failed');
 
     setToken(data.token);
     sessionStorage.setItem('token', data.token);
@@ -66,23 +90,25 @@ export function AuthProvider({ children }) {
       role: data.role,
       wallet: data.wallet,
       name: data.name,
-      mustChangePassword: data.mustChangePassword || false,
     });
     return data;
   }, []);
 
   const changePassword = useCallback(async (currentPassword, newPassword) => {
-    const res = await fetch(`${API_BASE}/auth/change-password`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-      },
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Password change failed');
-    setUser(prev => prev ? { ...prev, mustChangePassword: false } : null);
+    let res;
+    try {
+      res = await fetch(`${API_BASE}/auth/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+    } catch {
+      throw new Error('Unable to connect to authentication backend.');
+    }
+    const data = await parseResponse(res, 'Password change failed');
     return data;
   }, [token]);
 

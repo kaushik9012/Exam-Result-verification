@@ -95,12 +95,13 @@ function seedAdmin() {
     return;
   }
 
-  const hash = bcrypt.hashSync(adminPassword, 10);
+  const hash = bcrypt.hashSync(adminPassword, 12);
+  const deployerWallet = process.env.DEPLOYER_WALLET || '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 
   db.prepare(`
-    INSERT INTO users (id, password_hash, role, wallet, must_change_password)
-    VALUES (?, ?, 'admin', NULL, 0)
-  `).run(adminId, hash);
+    INSERT INTO users (id, password_hash, role, wallet, status, token_version)
+    VALUES (?, ?, 'admin', ?, 'Activated', 1)
+  `).run(adminId, hash, deployerWallet);
 
   logger.info('Admin account seeded', { adminId });
 }

@@ -23,9 +23,12 @@ module.exports = {
     },
     sepolia: {
       url: process.env.SEPOLIA_RPC_URL || "",
-      accounts: process.env.SEPOLIA_PRIVATE_KEY
-        ? [process.env.SEPOLIA_PRIVATE_KEY]
-        : [],
+      accounts:
+        process.env.SEPOLIA_PRIVATE_KEY &&
+        process.env.SEPOLIA_PRIVATE_KEY.length === 66 &&
+        !process.env.SEPOLIA_PRIVATE_KEY.includes("YOUR")
+          ? [process.env.SEPOLIA_PRIVATE_KEY]
+          : [],
     },
   },
   gasReporter: {

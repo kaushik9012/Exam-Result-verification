@@ -2,7 +2,7 @@ import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import Login from './pages/Login';
-import ChangePassword from './pages/ChangePassword';
+import Activate from './pages/Activate';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import RegisterFaculty from './pages/admin/RegisterFaculty';
 import RegisterStudents from './pages/admin/RegisterStudents';
@@ -22,7 +22,6 @@ function ProtectedRoute({ children, allowedRoles }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="empty-state"><span className="spinner"></span></div>;
   if (!user) return <Navigate to="/login" replace />;
-  if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (allowedRoles && !allowedRoles.includes(user.role)) return <Navigate to="/login" replace />;
   return children;
 }
@@ -32,7 +31,6 @@ export default function App() {
 
   function getDefaultRoute() {
     if (!user) return '/login';
-    if (user.mustChangePassword) return '/change-password';
     if (user.role === 'admin') return '/admin';
     if (user.role === 'faculty') return '/faculty';
     if (user.role === 'student') return '/student';
@@ -42,7 +40,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route path="/change-password" element={<ChangePassword />} />
+      <Route path="/activate" element={<Activate />} />
       <Route path="/verify" element={<VerifyPage />} />
 
       <Route path="/admin" element={

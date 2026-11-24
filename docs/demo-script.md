@@ -1,16 +1,17 @@
 # Live Demonstration Script (10-Minute Walkthrough)
 
-This script provides an exact, structured 10-minute demonstration plan for examiners and evaluators, highlighting the core architectural principles, live multi-role blockchain execution, and rigorous negative testing.
+This script provides an exact, structured 10-minute demonstration plan for examiners and evaluators, highlighting the core architectural principles, live multi-role blockchain execution, email-based activation with wallet challenge verification, and rigorous negative testing.
 
 ## Summary of Demonstration Timeline
 
 - Minute 0:00 - 1:30: Problem Statement and Motivation
 - Minute 1:30 - 3:00: Architecture, Separation of Duties, and Smart Contract Deployment
-- Minute 3:00 - 4:30: Role 1: System Administrator Execution
-- Minute 4:30 - 6:00: Role 2: Faculty Execution (Draft, Publish, Correction)
-- Minute 6:00 - 7:30: Role 3: Student Portal Execution (Result Slip, History)
-- Minute 7:30 - 8:30: Public Verification (/verify) & Cryptographic Tamper Test
-- Minute 8:30 - 9:30: Negative and Security Testing Demonstration
+- Minute 3:00 - 4:30: Role 1: System Administrator Execution (On-chain Enrollment & Email Invitations)
+- Minute 4:30 - 5:30: Account Activation Flow (URL Fragment Link, MetaMask Signature, Password Setup)
+- Minute 5:30 - 7:00: Role 2: Faculty Execution (Draft, Publish, Correction Request)
+- Minute 7:00 - 8:00: Dual Governance (Admin Side-by-Side Review & Approval)
+- Minute 8:00 - 8:45: Role 3: Student Portal Execution (Result Slip, Audit Trail)
+- Minute 8:45 - 9:30: Public Verification (/verify) & Cryptographic Tamper Test
 - Minute 9:30 - 10:00: Advantages over Centralized Systems & Conclusion
 
 ---
@@ -43,26 +44,43 @@ This script provides an exact, structured 10-minute demonstration plan for exami
    - Sign the authentication nonce challenge in MetaMask.
 2. **Review Overview Dashboard**:
    - Show counts of registered faculty, enrolled students, academic classes, and published results.
-3. **Register Faculty & Issue Credentials**:
+3. **Register Faculty & Dispatch Email Invitations**:
    - Navigate to "Register Faculty".
-   - Upload sample CSV `samples/faculty.csv` or register a faculty member manually.
+   - Upload sample CSV `samples/faculty.csv` or register a faculty member manually (e.g. `FAC001`, Dr. Rahul Sharma, `SE-COMP`, `sharma@example.com`).
    - Confirm transaction in MetaMask. Show the transaction confirmed panel with block number and gas used.
-   - Show the generated temporary credentials table and click "Download credentials CSV".
+   - Highlight the "Invitation Delivery Status" table showing user ID, email, registered wallet, and delivery status. Point out the "Resend invitation" and "Send all pending" buttons.
 4. **Register Students**:
    - Navigate to "Register Students".
-   - Upload `samples/students.csv` or enroll a student manually.
-   - Confirm transaction in MetaMask. Download credentials CSV.
+   - Upload `samples/students.csv` or enroll a student manually (e.g. `COMP2024001`, Amit Patil, `SE-COMP`, `amit.patil@example.com`).
+   - Confirm transaction in MetaMask. Invitations are dispatched securely with tokens in URL fragments.
 
 ---
 
-### Step 4: Role 2 - Faculty Portal (4:30 - 6:00)
+### Step 4: Account Activation Flow (4:30 - 5:30)
 
-1. **Switch MetaMask Account & Login**:
-   - Switch MetaMask to Faculty account #1 (`0x70997970C51812dc3A010C7d01b50e0d17dc79C8`).
-   - Login with ID: `FAC001` and the temporary password issued by admin.
-   - If prompted for password change, enter current password and set a new password.
+1. **Simulate User Receiving Activation Link**:
+   - The user receives an email containing their activation link: `http://localhost:5173/activate#token=<token>`.
+   - Open the activation link in the browser.
+2. **Security Features Highlighted**:
+   - Point out that the token was placed after the `#` fragment symbol. Explain to the examiner that HTTP browsers never transmit URL fragments to servers, keeping the token out of reverse proxy logs and web server access logs.
+   - Show that the frontend immediately sanitized the address bar using `history.replaceState` upon page load.
+3. **Wallet Verification & Password Choice**:
+   - Connect the registered MetaMask wallet (`0x70997970C51812dc3A010C7d01b50e0d17dc79C8` for Faculty 1).
+   - If a different account is connected, the UI shows a clear error naming the expected registered wallet.
+   - Click "Sign with MetaMask" to sign the single-use 5-minute cryptographic challenge.
+   - Enter a secure password (e.g. `Faculty@1234`) and confirm.
+   - Click "Activate Account". Account transitions to Activated. User is directed to `/login`.
+
+---
+
+### Step 5: Role 2 - Faculty Portal (5:30 - 7:00)
+
+1. **Login as Activated Faculty**:
+   - Connect MetaMask to Faculty account #1 (`0x70997970C51812dc3A010C7d01b50e0d17dc79C8`).
+   - Login with ID: `FAC001` and password: `Faculty@1234`.
+   - Sign the authentication challenge in MetaMask.
 2. **Inspect Assigned Classes**:
-   - Show "My Classes": SE-COMP and TE-COMP are visible with their enrolled students.
+   - Show "My Classes": `SE-COMP` and `TE-COMP` are visible with their enrolled students.
 3. **Enter & Save Draft Result**:
    - Select Class: `SE-COMP`, Student: `COMP2024001` (Amit Patil), Exam: `SEM3-DEC2025`.
    - Enter subjects: DSA (82/100), OS (74/100), DBMS (88/100), DM (91/100).
@@ -80,7 +98,7 @@ This script provides an exact, structured 10-minute demonstration plan for exami
 
 ---
 
-### Step 5: Dual Governance - Admin Approval (6:00 - 6:45)
+### Step 6: Dual Governance - Admin Approval (7:00 - 8:00)
 
 1. Switch back to Admin account (`0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`) and login.
 2. Navigate to "Corrections".
@@ -94,53 +112,44 @@ This script provides an exact, structured 10-minute demonstration plan for exami
 
 ---
 
-### Step 6: Role 3 - Student Portal (6:45 - 7:45)
+### Step 7: Role 3 - Student Portal (8:00 - 8:45)
 
 1. Switch MetaMask to Student account (`0x90F79bf6EB2c4f870365E785982E1f101E93b906`).
-2. Login with Roll Number: `COMP2024001` and password.
-3. **View Official Result**:
-   - View subject-wise breakdown: DSA (85), OS (74), DBMS (88), DM (91).
-   - Percentage: 84.50%. Version: Version 2 (Current).
-   - Show cryptographic result hash and publication transaction hash.
-   - Click "Print Result Slip" and show clean browser print preview.
-4. **Inspect Result History**:
-   - Navigate to "Result History".
-   - Show Version 1 (DSA: 82, Initial Publication) and Version 2 (DSA: 85, Revaluation) both displayed with full timestamps.
+2. Activate and login with Roll Number: `COMP2024001` and password.
+3. **View Result Slip**:
+   - Student views their SEM3-DEC2025 result.
+   - Point out that Version 2 is currently active (DSA: 85, Total: 338/400, Percentage: 84.50%).
+4. **Audit Trail**:
+   - Click "Audit Trail".
+   - Show Version 1 (DSA 82) and Version 2 (DSA 85) with approval timestamps and transaction hashes.
+5. **Download Proof**:
+   - Click "Download Result Slip (PDF)" and "Download JSON Proof" for offline verification.
 
 ---
 
-### Step 7: Public Result Verification & Tamper Detection (7:45 - 8:30)
+### Step 8: Public Verification & Cryptographic Tamper Test (8:45 - 9:30)
 
-1. Open `/verify` in an incognito window (no login required).
-2. **Valid Verification**:
-   - Enter Roll Number: `COMP2024001`, Exam ID: `SEM3-DEC2025`.
-   - Paste the authentic Version 2 result hash copied from the student portal.
-   - Click "Verify Authenticity on Blockchain".
-   - Result: Green banner displaying **"Authentic Result Verified"** with on-chain timestamp and version.
-3. **Tamper Test**:
-   - Change one character of the hash (or alter one subject mark in the slip tab to 86 instead of 85).
-   - Click "Verify Authenticity on Blockchain".
-   - Result: Red banner displaying **"Result Not Valid / Hash Mismatch"**.
-   - Proves mathematically that any centralized database modification is immediately detected.
-
----
-
-### Step 8: Negative and Security Testing (8:30 - 9:30)
-
-Demonstrate live security safeguards:
-1. **Separation of Duties**: Admin has no function to upload or modify student marks. Admin can only approve or reject faculty-initiated requests.
-2. **Class Boundary Enforcement**: If Faculty 2 attempts to upload results for a student in Faculty 1's class, the contract reverts with `ClassNotAssigned`.
-3. **Draft Privacy**: Students cannot inspect results until published (`ResultNotPublished`).
-4. **Account Switching Protection**: Switching MetaMask account during an active session immediately terminates the JWT session.
-5. **No Direct ETH**: Sending ETH to the contract immediately reverts with `NoEtherAccepted`.
+1. Click "Logout". Navigate to the public `/verify` portal.
+2. Note that no wallet connection or login is required for public verification.
+3. Upload the downloaded JSON proof or enter the details manually:
+   - Roll No: `COMP2024001`
+   - Exam ID: `SEM3-DEC2025`
+   - Hash: (paste the result hash)
+4. Click "Verify on Blockchain":
+   - Result: Valid (green verification shield).
+   - Display: Matching marks, publishing faculty address, and block timestamp.
+5. **Live Tamper Demonstration**:
+   - Change DSA mark from 85 to 99 in the input.
+   - Click "Verify on Blockchain".
+   - Result: Verification Failed (red alert). Show that the recomputed keccak256 hash does not match the on-chain published hash, proving mathematical tamper-detection.
 
 ---
 
-### Step 9: Summary & Advantages (9:30 - 10:00)
+### Step 9: Advantages over Centralized Systems & Conclusion (9:30 - 10:00)
 
-- Summarize the five core advantages:
-  1. Complete elimination of silent database tampering.
-  2. Cryptographic audit trail for every grade modification.
-  3. Strict separation of duties between academic faculty and administrative approvers.
-  4. Privacy-preserving event logs that never leak student scores on public blocks.
-  5. Universal zero-knowledge public verifiability without intermediary trust.
+- Summarize the 5 key advantages:
+  1. Permanent immutability: Database admins cannot silently edit marks.
+  2. Dual governance: Mark corrections require 2 independent roles.
+  3. Privacy: Grades are not leaked in public contract events; emails are strictly off-chain.
+  4. Public verifiability: Eliminates third-party paper verification delays.
+  5. Security: Single-use fragment activation tokens, wallet ECDSA signatures, and immediate session invalidation upon password reset.

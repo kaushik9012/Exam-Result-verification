@@ -2,148 +2,430 @@
 
 const { Router } = require('express');
 const crypto = require('crypto');
-let bcrypt;
-try {
-  bcrypt = require('bcrypt');
-} catch (e) {
-  bcrypt = require('bcryptjs');
-}
 const { z } = require('zod');
 const db = require('../db');
 const { getContract } = require('../contract');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { sendActivationEmail, isSmtpConfigured } = require('../mailer');
 const logger = require('../logger');
 
 const router = Router();
 
-const SALT_ROUNDS = 10;
-const TEMP_PASSWORD_LENGTH = 12;
+const TOKEN_EXPIRY_MS = 48 * 60 * 60 * 1000; // 48 hours
 
 // --------------- Zod Schemas ---------------
 
-const credentialsSchema = z.object({
-  users: z.array(
-    z.object({
-      id: z.string().min(1),
-      wallet: z.string().min(1),
-      role: z.enum(['faculty', 'student']),
-    })
-  ).min(1),
+const invitationsSchema = z.object({
+  users: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        email: z.string().email(),
+      })
+    )
+    .min(1),
+});
+
+const resendSchema = z.object({
+  id: z.string().min(1),
 });
 
 const resetPasswordSchema = z.object({
   id: z.string().min(1),
 });
 
-// --------------- Helpers ---------------
-
-function generateTempPassword() {
-  return crypto.randomBytes(TEMP_PASSWORD_LENGTH)
-    .toString('base64url')
-    .slice(0, TEMP_PASSWORD_LENGTH);
-}
-
 // --------------- Prepared Statements ---------------
 
+const findUser = db.prepare('SELECT * FROM users WHERE id = ?');
+const findUserByEmail = db.prepare('SELECT * FROM users WHERE email = ?');
+
 const upsertUser = db.prepare(`
-  INSERT INTO users (id, password_hash, role, wallet, must_change_password, locked_until, failed_attempts)
-  VALUES (?, ?, ?, ?, 1, 0, 0)
+  INSERT INTO users (id, role, email, wallet, status, token_version, failed_attempts, locked_until)
+  VALUES (?, ?, ?, ?, 'Pending', 1, 0, 0)
   ON CONFLICT(id) DO UPDATE SET
-    password_hash        = excluded.password_hash,
-    role                 = excluded.role,
-    wallet               = excluded.wallet,
-    must_change_password = 1,
-    locked_until         = 0,
-    failed_attempts      = 0
+    role   = excluded.role,
+    email  = excluded.email,
+    wallet = excluded.wallet
 `);
 
-const updatePasswordReset = db.prepare(
-  'UPDATE users SET password_hash = ?, must_change_password = 1, locked_until = 0, failed_attempts = 0 WHERE id = ?'
+const updateUserStatus = db.prepare(`
+  UPDATE users
+     SET status = ?,
+         invitation_failure_reason = ?,
+         last_invited_at = ?
+   WHERE id = ?
+`);
+
+const insertActivationToken = db.prepare(
+  'INSERT INTO activation_tokens (id, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, 0, ?)'
 );
 
-const findUser = db.prepare('SELECT * FROM users WHERE id = ?');
+const invalidateTokensForUser = db.prepare(
+  'UPDATE activation_tokens SET used = 1 WHERE id = ?'
+);
+
+const clearPasswordAndIncrementVersion = db.prepare(`
+  UPDATE users
+     SET password_hash = NULL,
+         status        = 'Not activated',
+         token_version = token_version + 1,
+         failed_attempts = 0,
+         locked_until    = 0
+   WHERE id = ?
+`);
 
 // --------------- Middleware ---------------
 
 router.use(authenticate);
 router.use(requireRole('admin'));
 
-// --------------- POST /api/admin/credentials ---------------
+// Helper: send invitation token to one user
+async function processUserInvitation(entry, contract) {
+  const onChainWallet = await contract.getWalletById(entry.id);
 
-router.post('/credentials', async (req, res) => {
-  const parsed = credentialsSchema.safeParse(req.body);
+  if (!onChainWallet || onChainWallet === '0x0000000000000000000000000000000000000000') {
+    throw new Error(`ID ${entry.id} is not registered on the blockchain`);
+  }
+
+  const onChainUser = await contract.getUser(onChainWallet);
+  const isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
+
+  if (!onChainUser || !isUserActive) {
+    throw new Error(`User ${entry.id} is deactivated or not found on-chain`);
+  }
+
+  const roleNum = Number(onChainUser.role !== undefined ? onChainUser.role : onChainUser[3]);
+  const roleStr = roleNum === 2 ? 'faculty' : roleNum === 3 ? 'student' : 'admin';
+
+  // Check if email is already taken by another user
+  const existingEmailUser = findUserByEmail.get(entry.email);
+  if (existingEmailUser && existingEmailUser.id !== entry.id) {
+    throw new Error(`Email ${entry.email} is already associated with user ${existingEmailUser.id}`);
+  }
+
+  // Check if user already has an active password set
+  const existingUser = findUser.get(entry.id);
+  if (existingUser && existingUser.password_hash && existingUser.status === 'Activated') {
+    throw new Error(`User ${entry.id} is already activated. Use password reset instead.`);
+  }
+
+  // Upsert user record
+  upsertUser.run(entry.id, roleStr, entry.email, onChainWallet);
+
+  // Invalidate older tokens for this ID
+  invalidateTokensForUser.run(entry.id);
+
+  // Generate 32-byte cryptographic token
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const expiresAt = Date.now() + TOKEN_EXPIRY_MS;
+
+  insertActivationToken.run(entry.id, tokenHash, expiresAt, Date.now());
+
+  // Send activation email
+  await sendActivationEmail({
+    email: entry.email,
+    name: onChainUser.name || entry.id,
+    id: entry.id,
+    token: rawToken,
+    wallet: onChainWallet,
+  });
+
+  updateUserStatus.run('Sent', null, Date.now(), entry.id);
+
+  return { id: entry.id, email: entry.email, status: 'Sent', failureReason: null };
+}
+
+// --------------- POST /api/admin/invitations ---------------
+
+router.post('/invitations', async (req, res) => {
+  const parsed = invitationsSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: 'Invalid request body', details: parsed.error.issues });
   }
 
+  if (!isSmtpConfigured()) {
+    return res.status(400).json({
+      error: 'SMTP is not configured. Please set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and MAIL_FROM in .env.',
+    });
+  }
+
   const { users } = parsed.data;
+
+  // Check intra-batch duplicate emails
+  const seenEmails = new Set();
+  for (const u of users) {
+    const emailNorm = u.email.toLowerCase();
+    if (seenEmails.has(emailNorm)) {
+      return res.status(400).json({ error: `Duplicate email detected in batch: ${u.email}` });
+    }
+    seenEmails.add(emailNorm);
+  }
 
   try {
     const contract = getContract();
-    const credentials = [];
+    const results = [];
 
-    for (const entry of users) {
-      // Verify on-chain: the id must map to the stated wallet
-      const onChainWallet = await contract.getWalletById(entry.id);
-
-      if (
-        !onChainWallet ||
-        onChainWallet.toLowerCase() !== entry.wallet.toLowerCase()
-      ) {
-        logger.warn('On-chain wallet mismatch during credential creation', {
-          userId: entry.id,
-          expected: entry.wallet,
-          onChain: onChainWallet,
-        });
-        return res.status(400).json({
-          error: `On-chain verification failed for user ${entry.id}`,
+    for (let i = 0; i < users.length; i++) {
+      const entry = users[i];
+      try {
+        const result = await processUserInvitation(entry, contract);
+        results.push(result);
+      } catch (err) {
+        logger.error('Failed to send invitation to user', { userId: entry.id, error: err.message });
+        updateUserStatus.run('Failed', err.message, Date.now(), entry.id);
+        results.push({
+          id: entry.id,
+          email: entry.email,
+          status: 'Failed',
+          failureReason: err.message,
         });
       }
 
-      const tempPassword = generateTempPassword();
-      const hash = bcrypt.hashSync(tempPassword, SALT_ROUNDS);
-
-      upsertUser.run(entry.id, hash, entry.role, entry.wallet);
-
-      credentials.push({
-        id: entry.id,
-        temporaryPassword: tempPassword,
-        role: entry.role,
-      });
+      // Sequential delay between sends for rate limits
+      if (i < users.length - 1) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
     }
 
-    logger.info('Credentials created', { count: credentials.length, adminId: req.user.id });
-
-    return res.json({ credentials });
+    logger.info('Invitation batch processed', { total: users.length, adminId: req.user.id });
+    return res.json({ results });
   } catch (err) {
-    logger.error('Credential creation failed', { error: err.message });
-    return res.status(500).json({ error: 'Failed to create credentials' });
+    logger.error('Batch invitation error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to process invitations' });
   }
 });
 
-// --------------- POST /api/admin/reset-password ---------------
+// --------------- POST /api/admin/resend-invitation ---------------
 
-router.post('/reset-password', (req, res) => {
-  const parsed = resetPasswordSchema.safeParse(req.body);
+router.post('/resend-invitation', async (req, res) => {
+  const parsed = resendSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: 'Invalid request body' });
+  }
+
+  if (!isSmtpConfigured()) {
+    return res.status(400).json({
+      error: 'SMTP is not configured. Please set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and MAIL_FROM in .env.',
+    });
   }
 
   const { id } = parsed.data;
   const user = findUser.get(id);
 
-  if (!user) {
-    return res.status(404).json({ error: 'User not found' });
+  if (!user || !user.email) {
+    return res.status(404).json({ error: `User ${id} does not have an email on record. Please invite them first.` });
   }
 
-  const tempPassword = generateTempPassword();
-  const hash = bcrypt.hashSync(tempPassword, SALT_ROUNDS);
+  try {
+    const contract = getContract();
+    const onChainWallet = await contract.getWalletById(id);
 
-  updatePasswordReset.run(hash, id);
+    if (!onChainWallet || onChainWallet === '0x0000000000000000000000000000000000000000') {
+      return res.status(400).json({ error: `User ${id} is not registered on the blockchain` });
+    }
 
-  logger.info('Password reset by admin', { userId: id, adminId: req.user.id });
+    const onChainUser = await contract.getUser(onChainWallet);
+    const isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
 
-  return res.json({ id, temporaryPassword: tempPassword });
+    if (!onChainUser || !isUserActive) {
+      return res.status(400).json({ error: `User ${id} is deactivated on-chain` });
+    }
+
+    // Invalidate previous tokens
+    invalidateTokensForUser.run(id);
+
+    // Generate new token
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = Date.now() + TOKEN_EXPIRY_MS;
+
+    insertActivationToken.run(id, tokenHash, expiresAt, Date.now());
+
+    // Send email
+    await sendActivationEmail({
+      email: user.email,
+      name: onChainUser.name || id,
+      id,
+      token: rawToken,
+      wallet: onChainWallet,
+    });
+
+    updateUserStatus.run('Sent', null, Date.now(), id);
+
+    return res.json({ id, status: 'Sent', failureReason: null });
+  } catch (err) {
+    logger.error('Resend invitation failed', { userId: id, error: err.message });
+    updateUserStatus.run('Failed', err.message, Date.now(), id);
+    return res.status(500).json({ error: err.message || 'Failed to resend invitation' });
+  }
+});
+
+// --------------- POST /api/admin/send-all-pending ---------------
+
+router.post('/send-all-pending', async (req, res) => {
+  if (!isSmtpConfigured()) {
+    return res.status(400).json({
+      error: 'SMTP is not configured. Please set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and MAIL_FROM in .env.',
+    });
+  }
+
+  const pendingUsers = db
+    .prepare("SELECT * FROM users WHERE email IS NOT NULL AND status IN ('Pending', 'Failed', 'Not activated')")
+    .all();
+
+  if (pendingUsers.length === 0) {
+    return res.json({ message: 'No pending invitations to send', results: [] });
+  }
+
+  try {
+    const contract = getContract();
+    const results = [];
+
+    for (let i = 0; i < pendingUsers.length; i++) {
+      const u = pendingUsers[i];
+      try {
+        const onChainWallet = await contract.getWalletById(u.id);
+        const onChainUser = await contract.getUser(onChainWallet);
+        const isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
+
+        if (!onChainUser || !isUserActive) {
+          throw new Error('User is deactivated on-chain');
+        }
+
+        invalidateTokensForUser.run(u.id);
+
+        const rawToken = crypto.randomBytes(32).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+        const expiresAt = Date.now() + TOKEN_EXPIRY_MS;
+
+        insertActivationToken.run(u.id, tokenHash, expiresAt, Date.now());
+
+        await sendActivationEmail({
+          email: u.email,
+          name: onChainUser.name || u.id,
+          id: u.id,
+          token: rawToken,
+          wallet: onChainWallet,
+        });
+
+        updateUserStatus.run('Sent', null, Date.now(), u.id);
+        results.push({ id: u.id, status: 'Sent', failureReason: null });
+      } catch (err) {
+        updateUserStatus.run('Failed', err.message, Date.now(), u.id);
+        results.push({ id: u.id, status: 'Failed', failureReason: err.message });
+      }
+
+      if (i < pendingUsers.length - 1) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+
+    return res.json({ results });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to send pending invitations' });
+  }
+});
+
+// --------------- GET /api/admin/invitations ---------------
+
+router.get('/invitations', (_req, res) => {
+  const users = db
+    .prepare(
+      'SELECT id, role, email, wallet, status, invitation_failure_reason, last_invited_at FROM users WHERE role != "admin"'
+    )
+    .all();
+  return res.json({ invitations: users });
+});
+
+// --------------- POST /api/admin/reset-password ---------------
+
+router.post('/reset-password', async (req, res) => {
+  const parsed = resetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid request body' });
+  }
+
+  if (!isSmtpConfigured()) {
+    return res.status(400).json({
+      error: 'SMTP is not configured. Please set SMTP_HOST, SMTP_USER, SMTP_PASS, and MAIL_FROM in .env.',
+    });
+  }
+
+  const { id } = parsed.data;
+  let user = findUser.get(id);
+
+  try {
+    const contract = getContract();
+    const onChainWallet = await contract.getWalletById(id);
+
+    if (!onChainWallet || onChainWallet === '0x0000000000000000000000000000000000000000') {
+      return res.status(404).json({ error: `User ${id} not found on blockchain` });
+    }
+
+    const onChainUser = await contract.getUser(onChainWallet);
+    const isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
+
+    if (!onChainUser || !isUserActive) {
+      return res.status(400).json({ error: `User ${id} is deactivated on-chain` });
+    }
+
+    if (!user || !user.email) {
+      return res.status(400).json({
+        error: `User ${id} does not have an email registered. Please send an initial invitation first.`,
+      });
+    }
+
+    // Clear password hash, set status to 'Not activated', and increment tokenVersion (invalidating old JWTs)
+    clearPasswordAndIncrementVersion.run(id);
+
+    // Invalidate existing tokens
+    invalidateTokensForUser.run(id);
+
+    // Generate new activation token
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = Date.now() + TOKEN_EXPIRY_MS;
+
+    insertActivationToken.run(id, tokenHash, expiresAt, Date.now());
+
+    // Send email
+    await sendActivationEmail({
+      email: user.email,
+      name: onChainUser.name || id,
+      id,
+      token: rawToken,
+      wallet: onChainWallet,
+    });
+
+    updateUserStatus.run('Sent', null, Date.now(), id);
+
+    logger.info('Password reset: hash cleared, tokenVersion incremented, invitation email sent', {
+      userId: id,
+      adminId: req.user.id,
+    });
+
+    return res.json({ message: 'Password reset and activation invitation email sent', id, status: 'Sent' });
+  } catch (err) {
+    logger.error('Reset password error', { userId: id, error: err.message });
+    return res.status(500).json({ error: err.message || 'Failed to reset password' });
+  }
+});
+
+// --------------- GET /api/admin/check-email ---------------
+
+router.get('/check-email', (req, res) => {
+  const email = (req.query.email || '').trim().toLowerCase();
+  const excludeId = (req.query.excludeId || '').trim();
+
+  if (!email) {
+    return res.status(400).json({ error: 'Email parameter required' });
+  }
+
+  const existing = findUserByEmail.get(email);
+  const isDuplicate = existing && (!excludeId || existing.id !== excludeId);
+
+  return res.json({ exists: Boolean(isDuplicate), user: isDuplicate ? { id: existing.id } : null });
 });
 
 module.exports = router;

@@ -13,11 +13,10 @@ export default function ManageUsers() {
   const [search, setSearch] = useState('');
   const [selectedUser, setSelectedUser] = useState(null);
   const [newClassInput, setNewClassInput] = useState('');
-  const [removeClassInput, setRemoveClassInput] = useState('');
   const [txState, setTxState] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [resetResult, setResetResult] = useState(null);
+  const [resetNotice, setResetNotice] = useState(null);
 
   const fetchUsers = async () => {
     try {
@@ -27,21 +26,37 @@ export default function ManageUsers() {
       const regLogs = await c.queryFilter(c.filters.UserRegistered(), 0, 'latest');
       const userList = [];
 
+      // Fetch off-chain invitation / account status if available
+      let backendStatusMap = {};
+      try {
+        const res = await authFetch('/api/admin/invitations');
+        if (res.ok) {
+          const invList = await res.json();
+          for (const item of invList) {
+            backendStatusMap[item.id] = item;
+          }
+        }
+      } catch {}
+
       for (const log of regLogs) {
         const w = log.args.wallet;
         const u = await c.getUser(w);
         let classes = [];
-        if (Number(u.role) === 2) { // Faculty
+        if (Number(u.role) === 2) {
+          // Faculty
           try {
             const fClasses = await c.getFacultyClasses(w);
             classes = fClasses[1] || [];
           } catch {}
-        } else if (Number(u.role) === 3) { // Student
+        } else if (Number(u.role) === 3) {
+          // Student
           try {
             const sClass = await c.getStudentClass(w);
             classes = [sClass[1]];
           } catch {}
         }
+
+        const backendInfo = backendStatusMap[u.id];
 
         userList.push({
           wallet: u.wallet,
@@ -50,6 +65,9 @@ export default function ManageUsers() {
           role: Number(u.role) === 1 ? 'Admin' : Number(u.role) === 2 ? 'Faculty' : 'Student',
           active: Boolean(u.active),
           classes: classes,
+          email: backendInfo?.email || null,
+          accountStatus: backendInfo?.status || (u.active ? 'Active' : 'Inactive'),
+          invitationFailureReason: backendInfo?.invitation_failure_reason || null,
         });
       }
 
@@ -68,6 +86,7 @@ export default function ManageUsers() {
   const toggleUserActive = async (user) => {
     setError('');
     setSuccess('');
+    setResetNotice(null);
     setTxState({ status: 'pending' });
 
     try {
@@ -143,7 +162,7 @@ export default function ManageUsers() {
   const handleResetPassword = async (userId) => {
     setError('');
     setSuccess('');
-    setResetResult(null);
+    setResetNotice(null);
 
     try {
       const res = await authFetch('/api/admin/reset-password', {
@@ -153,20 +172,33 @@ export default function ManageUsers() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to reset password');
 
-      setResetResult(data);
-      setSuccess(`Password for ${userId} reset successfully.`);
+      setResetNotice({
+        id: data.id,
+        email: data.email,
+        status: data.status,
+        failureReason: data.failureReason,
+      });
+
+      if (data.status === 'Sent') {
+        setSuccess(`Password for ${userId} has been reset. An activation link was emailed to ${data.email}.`);
+      } else {
+        setSuccess(`Password for ${userId} has been cleared. Email delivery status: ${data.status}.`);
+      }
+
+      await fetchUsers();
     } catch (err) {
       setError(err.message || 'Failed to reset password.');
     }
   };
 
-  const filtered = users.filter(u => {
+  const filtered = users.filter((u) => {
     const q = search.toLowerCase();
     return (
       u.id.toLowerCase().includes(q) ||
       u.name.toLowerCase().includes(q) ||
       u.wallet.toLowerCase().includes(q) ||
-      u.role.toLowerCase().includes(q)
+      u.role.toLowerCase().includes(q) ||
+      (u.email && u.email.toLowerCase().includes(q))
     );
   });
 
@@ -182,16 +214,23 @@ export default function ManageUsers() {
       <SuccessMessage message={success} />
       <TxPanel tx={txState} />
 
-      {resetResult && (
-        <div className="card" style={{ borderLeft: '4px solid var(--color-warning)', marginTop: '1rem', marginBottom: '1.5rem' }}>
+      {resetNotice && (
+        <div
+          className="card"
+          style={{ borderLeft: '4px solid var(--color-warning)', marginTop: '1rem', marginBottom: '1.5rem' }}
+        >
           <h3 className="card__title" style={{ margin: 0, marginBottom: '0.5rem' }}>
-            Password Reset for {resetResult.id}
+            Password Reset for {resetNotice.id}
           </h3>
           <p style={{ fontSize: '0.85rem' }}>
-            New Temporary Password: <strong style={{ fontFamily: 'var(--font-mono)' }}>{resetResult.temporaryPassword}</strong>
+            The password hash and active sessions for <strong>{resetNotice.id}</strong> have been invalidated.
+          </p>
+          <p style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>
+            An account activation link was dispatched to: <strong>{resetNotice.email}</strong>.
           </p>
           <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', marginTop: '0.5rem' }}>
-            The user will be required to change this password on their next login.
+            Delivery Status: <strong>{resetNotice.status}</strong>
+            {resetNotice.failureReason && ` (${resetNotice.failureReason})`}
           </p>
         </div>
       )}
@@ -201,9 +240,9 @@ export default function ManageUsers() {
           <input
             type="text"
             className="form-input"
-            placeholder="Search by ID, name, wallet, or role..."
+            placeholder="Search by ID, name, wallet, role, or email..."
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
@@ -219,16 +258,19 @@ export default function ManageUsers() {
                   <th>Role</th>
                   <th>Wallet</th>
                   <th>Classes</th>
-                  <th>Status</th>
+                  <th>Blockchain Status</th>
+                  <th>Portal Account</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(u => (
+                {filtered.map((u) => (
                   <tr key={u.id}>
                     <td style={{ fontWeight: 600 }}>{u.id}</td>
                     <td>{u.name}</td>
-                    <td><span className="badge badge--info">{u.role}</span></td>
+                    <td>
+                      <span className="badge badge--info">{u.role}</span>
+                    </td>
                     <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
                       {u.wallet.slice(0, 6)}...{u.wallet.slice(-4)}
                     </td>
@@ -236,6 +278,21 @@ export default function ManageUsers() {
                     <td>
                       <span className={`badge ${u.active ? 'badge--success' : 'badge--error'}`}>
                         {u.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          u.accountStatus === 'Activated'
+                            ? 'badge--success'
+                            : u.accountStatus === 'Sent'
+                            ? 'badge--info'
+                            : u.accountStatus === 'Pending'
+                            ? 'badge--warning'
+                            : 'badge--default'
+                        }`}
+                      >
+                        {u.accountStatus}
                       </span>
                     </td>
                     <td>
@@ -251,6 +308,7 @@ export default function ManageUsers() {
                             <button
                               className="btn btn--secondary btn--small"
                               onClick={() => handleResetPassword(u.id)}
+                              title="Invalidate password, revoke sessions, and email new activation link"
                             >
                               Reset Pass
                             </button>
@@ -276,20 +334,34 @@ export default function ManageUsers() {
 
       {selectedUser && (
         <div className="modal-overlay" onClick={() => setSelectedUser(null)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <h3 className="modal__title">Manage Classes for {selectedUser.name} ({selectedUser.id})</h3>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="modal__title">
+              Manage Classes for {selectedUser.name} ({selectedUser.id})
+            </h3>
 
             <div style={{ marginBottom: '1rem' }}>
               <label style={{ fontSize: '0.85rem', fontWeight: 600 }}>Currently Assigned Classes:</label>
               {selectedUser.classes.length === 0 ? (
-                <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginTop: '0.25rem' }}>None assigned.</p>
+                <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginTop: '0.25rem' }}>
+                  None assigned.
+                </p>
               ) : (
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-                  {selectedUser.classes.map(c => (
-                    <span key={c} className="badge badge--info" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  {selectedUser.classes.map((c) => (
+                    <span
+                      key={c}
+                      className="badge badge--info"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    >
                       {c}
                       <button
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', fontWeight: 'bold' }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: 'inherit',
+                          fontWeight: 'bold',
+                        }}
                         onClick={() => handleRemoveClass(c)}
                         title="Remove class"
                       >
@@ -309,7 +381,7 @@ export default function ManageUsers() {
                   className="form-input"
                   placeholder="Class Code"
                   value={newClassInput}
-                  onChange={e => setNewClassInput(e.target.value)}
+                  onChange={(e) => setNewClassInput(e.target.value)}
                 />
                 <button className="btn btn--primary" onClick={handleAssignClass}>
                   Assign
