@@ -270,7 +270,7 @@ Or start them individually:
    - **Faculty 2 (Account #2)**: `0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a`
    - **Student 1 (Account #3)**: `0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6`
    - **Student 2 (Account #4)**: `0x47e179ec3427449b3b9c1b4ee3c3149ce500e45b3f75a2f314f26c17028d10ee`
-   - **Examiner 1 (Account #6)**: `0x4bb55a10b46d5375931a1f430e2aa2e0be860216431232ca88c53a2a5f5ac6db`
+   - **Examiner 1 (Account #6)**: `0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e`
 
 ### Seeded Demo Accounts (Ready to Test)
 
