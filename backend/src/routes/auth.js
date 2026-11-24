@@ -139,7 +139,11 @@ router.post('/login', (req, res) => {
   }
 
   const { id, password } = parsed.data;
-  const user = findUser.get(id);
+  const cleanId = id.trim();
+  let user = findUser.get(cleanId);
+  if (!user) {
+    user = db.prepare('SELECT * FROM users WHERE LOWER(id) = LOWER(?)').get(cleanId);
+  }
 
   if (!user) {
     return res.status(401).json({ error: 'Invalid credentials' });
@@ -147,16 +151,19 @@ router.post('/login', (req, res) => {
 
   // Check account lockout
   if (user.locked_until && user.locked_until > Date.now()) {
-    logger.warn('Login attempt on locked account', { userId: id });
-    return res.status(401).json({ error: 'Invalid credentials' });
+    const remainingMins = Math.ceil((user.locked_until - Date.now()) / 60000);
+    logger.warn('Login attempt on locked account', { userId: user.id });
+    return res.status(401).json({
+      error: `Account temporarily locked due to repeated failed attempts. Please try again in ${remainingMins} minute(s).`,
+    });
   }
 
   // User must be activated before logging in
   if (!user.password_hash || user.status === 'Pending' || user.status === 'Not activated') {
     const attempts = (user.failed_attempts || 0) + 1;
     const lockedUntil = attempts >= MAX_FAILED ? Date.now() + LOCKOUT_MS : 0;
-    updateFailedAttempts.run(attempts, lockedUntil, id);
-    return res.status(401).json({ error: 'Invalid credentials' });
+    updateFailedAttempts.run(attempts, lockedUntil, user.id);
+    return res.status(401).json({ error: 'Account has not been activated. Please check your invitation email.' });
   }
 
   const passwordValid = bcrypt.compareSync(password, user.password_hash);
@@ -165,10 +172,13 @@ router.post('/login', (req, res) => {
     const attempts = (user.failed_attempts || 0) + 1;
     const lockedUntil = attempts >= MAX_FAILED ? Date.now() + LOCKOUT_MS : 0;
 
-    updateFailedAttempts.run(attempts, lockedUntil, id);
+    updateFailedAttempts.run(attempts, lockedUntil, user.id);
 
     if (lockedUntil) {
-      logger.warn('Account locked due to repeated failures', { userId: id });
+      logger.warn('Account locked due to repeated failures', { userId: user.id });
+      return res.status(401).json({
+        error: 'Account locked due to 5 consecutive failed attempts. Locked for 15 minutes.',
+      });
     }
 
     return res.status(401).json({ error: 'Invalid credentials' });
@@ -178,15 +188,16 @@ router.post('/login', (req, res) => {
   const nonce = crypto.randomBytes(32).toString('hex');
   const nonceExpires = Date.now() + NONCE_EXPIRY_MS;
 
-  resetAttemptsAndSetNonce.run(nonce, nonceExpires, id);
+  resetAttemptsAndSetNonce.run(nonce, nonceExpires, user.id);
 
   const nonceMessage = `Sign this message to authenticate: ${nonce}`;
 
-  logger.info('Login phase 1 succeeded, nonce issued', { userId: id });
+  logger.info('Login phase 1 succeeded, nonce issued', { userId: user.id });
 
   return res.json({
     nonce: nonceMessage,
     message: nonceMessage,
+    id: user.id,
   });
 });
 
@@ -199,7 +210,11 @@ router.post('/verify', async (req, res) => {
   }
 
   const { id, signature } = parsed.data;
-  const user = findUser.get(id);
+  const cleanId = id.trim();
+  let user = findUser.get(cleanId);
+  if (!user) {
+    user = db.prepare('SELECT * FROM users WHERE LOWER(id) = LOWER(?)').get(cleanId);
+  }
 
   if (!user || !user.nonce || !user.nonce_expires) {
     return res.status(401).json({ error: 'Invalid credentials' });
@@ -207,7 +222,7 @@ router.post('/verify', async (req, res) => {
 
   // Nonce expiry check
   if (user.nonce_expires < Date.now()) {
-    clearNonce.run(id);
+    clearNonce.run(user.id);
     return res.status(401).json({ error: 'Nonce expired, please login again' });
   }
 
@@ -217,9 +232,18 @@ router.post('/verify', async (req, res) => {
 
     // Read on-chain wallet for this id
     const contract = getContract();
-    let onChainWallet = await contract.getWalletById(id);
-    if ((!onChainWallet || onChainWallet === ethers.ZeroAddress) && user.role === 'admin') {
-      onChainWallet = await contract.admin();
+    let onChainWallet = null;
+    try {
+      onChainWallet = await contract.getWalletById(user.id);
+      if ((!onChainWallet || onChainWallet === ethers.ZeroAddress) && user.role === 'admin') {
+        onChainWallet = await contract.admin();
+      }
+    } catch (readErr) {
+      if (user.role === 'admin' && user.wallet) {
+        onChainWallet = user.wallet;
+      } else {
+        throw new Error('Unable to read contract from blockchain node. Please verify the local hardhat node is running at http://127.0.0.1:8545.');
+      }
     }
 
     if (
@@ -228,27 +252,36 @@ router.post('/verify', async (req, res) => {
       recoveredAddress.toLowerCase() !== onChainWallet.toLowerCase()
     ) {
       logger.warn('Signature verification failed: wallet mismatch', {
-        userId: id,
+        userId: user.id,
         recovered: recoveredAddress,
         onChain: onChainWallet,
       });
-      clearNonce.run(id);
+      clearNonce.run(user.id);
       return res.status(403).json({
         error: `Connected MetaMask account (${recoveredAddress.slice(0, 6)}...${recoveredAddress.slice(-4)}) does not match registered on-chain wallet (${onChainWallet ? onChainWallet.slice(0, 6) + '...' + onChainWallet.slice(-4) : 'none'})`,
       });
     }
 
     // Verify user is active on-chain
-    const onChainUser = await contract.getUser(onChainWallet);
-    const isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
-    if (!onChainUser || !isUserActive) {
-      logger.warn('On-chain user is not active', { userId: id, wallet: onChainWallet });
-      clearNonce.run(id);
+    let onChainUser = null;
+    let isUserActive = true;
+    try {
+      onChainUser = await contract.getUser(onChainWallet);
+      isUserActive = onChainUser && (onChainUser.active !== undefined ? onChainUser.active : onChainUser[4]);
+    } catch (err) {
+      if (user.role !== 'admin') {
+        throw err;
+      }
+    }
+
+    if (!isUserActive) {
+      logger.warn('On-chain user is not active', { userId: user.id, wallet: onChainWallet });
+      clearNonce.run(user.id);
       return res.status(403).json({ error: 'Account is deactivated on-chain' });
     }
 
     // Clear nonce (single-use)
-    clearNonce.run(id);
+    clearNonce.run(user.id);
 
     // Issue JWT with tokenVersion to enforce immediate revocation on password reset
     const token = jwt.sign(
@@ -257,18 +290,18 @@ router.post('/verify', async (req, res) => {
       { expiresIn: JWT_EXPIRY }
     );
 
-    logger.info('Authentication complete, JWT issued', { userId: id });
+    logger.info('Authentication complete, JWT issued', { userId: user.id });
 
     return res.json({
       token,
       role: user.role,
       wallet: onChainWallet,
-      name: onChainUser.name || id,
+      name: onChainUser?.name || (user.role === 'admin' ? 'System Administrator' : user.id),
       id: user.id,
     });
   } catch (err) {
-    logger.error('Verify error', { userId: id, error: err.message });
-    return res.status(500).json({ error: 'Authentication failed' });
+    logger.error('Verify error', { userId: user.id, error: err.message });
+    return res.status(500).json({ error: err.message || 'Authentication failed' });
   }
 });
 

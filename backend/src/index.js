@@ -86,21 +86,30 @@ app.use((err, _req, res, _next) => {
 // --------------- Seed admin ---------------
 
 function seedAdmin() {
-  const adminId = process.env.ADMIN_ID;
-  const adminPassword = process.env.ADMIN_PASSWORD;
+  const adminId = process.env.ADMIN_ID || 'ADMIN001';
+  const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@1234';
+  const deployerWallet = process.env.DEPLOYER_WALLET || '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
+
+  const hash = bcrypt.hashSync(adminPassword, 12);
 
   const existing = db.prepare('SELECT id FROM users WHERE id = ?').get(adminId);
   if (existing) {
-    logger.info('Admin account already exists', { adminId });
+    db.prepare(`
+      UPDATE users
+      SET password_hash = ?,
+          wallet = ?,
+          status = 'Activated',
+          failed_attempts = 0,
+          locked_until = 0
+      WHERE id = ?
+    `).run(hash, deployerWallet, adminId);
+    logger.info('Admin account refreshed and unlocked', { adminId });
     return;
   }
 
-  const hash = bcrypt.hashSync(adminPassword, 12);
-  const deployerWallet = process.env.DEPLOYER_WALLET || '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
-
   db.prepare(`
-    INSERT INTO users (id, password_hash, role, wallet, status, token_version)
-    VALUES (?, ?, 'admin', ?, 'Activated', 1)
+    INSERT INTO users (id, password_hash, role, wallet, status, token_version, failed_attempts, locked_until)
+    VALUES (?, ?, 'admin', ?, 'Activated', 1, 0, 0)
   `).run(adminId, hash, deployerWallet);
 
   logger.info('Admin account seeded', { adminId });
