@@ -127,6 +127,37 @@ This script provides an exact, structured 10-minute demonstration plan for exami
 
 ---
 
+### Step 7b: Role 4 - Revaluation Workflow & Examiner Portal
+
+1. **Student Submits Revaluation Request**:
+   - In Student Portal, navigate to "Revaluation".
+   - Select Exam `SEM3-DEC2025`, tick subject `OS`, enter justification reason ("Discrepancy in question 4 evaluation").
+   - Note the revaluation window deadline countdown (7-day window from publication).
+   - Click "Submit Request" and confirm in MetaMask. Request #0 created with status `Submitted`.
+2. **Examiner Screening**:
+   - Login as Examiner: ID `EXM001`, Password `Examiner@1234`, MetaMask Account #6 (`0x976EA74026E726554dB657fA54763abd0C3a0aa9`).
+   - Open Examiner Portal: view overview status counts and notifications inbox.
+   - Navigate to Queue: open Request #0 in "Awaiting Screening".
+   - Review student roll number, exam, subject, and reason.
+   - Choose assigned faculty (`Dr. Rahul Sharma - FAC001`) from dropdown, enter screening note ("Forwarded for verification"), and click "Accept and Forward".
+   - Transaction confirms: status transitions to `WithFaculty`.
+3. **Faculty Evaluation**:
+   - Switch to Faculty account (`FAC001`). Open "Revaluation Reviews".
+   - View assigned request for `COMP2024001` and current OS marks (74/100).
+   - Select "Recommend Mark Change", input revised marks `78`, provide remarks ("Question 4 recalculation verified"), and submit transaction.
+   - Status becomes `FacultyReviewed` with cryptographic proposed hash.
+4. **Examiner Finalization**:
+   - Return to Examiner portal (`EXM001`). Request is now in "Awaiting Finalization".
+   - Click Request: observe side-by-side comparison of current marks (74) vs faculty proposed marks (78).
+   - Enter examiner justification note ("Revaluation outcome approved based on faculty recheck").
+   - Click "Approve and Update Result" and confirm transaction.
+   - Status transitions to `Approved`. Smart contract appends new result version with reason `Revaluation #0`.
+5. **Result Verification**:
+   - In Student Portal, Result History displays Version 3 with reason `Revaluation #0`.
+   - Public `/verify` verifies new result hash as Valid and superseded hash as invalid.
+
+---
+
 ### Step 8: Public Verification & Cryptographic Tamper Test (8:45 - 9:30)
 
 1. Click "Logout". Navigate to the public `/verify` portal.

@@ -23,7 +23,8 @@ function authenticate(req, res, next) {
   const token = header.slice(7);
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET || process.env.JWT_SECRET);
+    const secret = process.env.JWT_SECRET || JWT_SECRET;
+    const decoded = jwt.verify(token, secret);
 
     const user = findUserVersion.get(decoded.id);
     if (!user || (decoded.tokenVersion !== undefined && user.token_version !== decoded.tokenVersion)) {

@@ -90,6 +90,27 @@ export function computeResultHash(rollNo, examId, subjects, marks, maxMarks) {
 4. If approved via `approveCorrection(...)`, the contract appends Version 2 to the mapping and updates `currentVersion`. Version 1 remains permanently preserved in the on-chain audit history.
 5. If rejected via `rejectCorrection(requestId, note)`, Version 1 remains active and the rejection note is logged.
 
+### E. Student Revaluation and Examiner Governance Data Flow
+1. **Revaluation Window**: Students can request revaluation within `revaluationWindowDays` (default 7 days, configurable 1-30 days by admin) from publication.
+2. **Student Submission**: The student selects subjects and submits `requestRevaluation(...)` with a justification reason (10 to 200 characters). The request status becomes `Submitted`.
+3. **Withdrawal**: While status is `Submitted`, the student can withdraw the request via `withdrawRevaluation(...)`.
+4. **Examiner Screening**: An assigned examiner evaluates the request via `screenRevaluation(...)`:
+   - If rejected, a mandatory note (10-200 chars) is recorded, and status transitions to `Rejected`.
+   - If accepted, the examiner assigns an active faculty member teaching that class, and status transitions to `WithFaculty`.
+5. **Faculty Review**: The assigned faculty evaluates the student paper and calls `submitFacultyReview(...)`:
+   - If recommending no change, status becomes `FacultyReviewed` with empty proposed marks.
+   - If recommending mark change, revised marks are submitted for requested subjects (at least one mark must differ and none may exceed maximum marks). Status transitions to `FacultyReviewed` and a proposed result hash is computed.
+6. **Examiner Evaluation & Action**:
+   - **Return to Faculty**: If clarification is required, examiner calls `returnToFaculty(...)` with a note. Allowed at most once (`returnCount <= 1`), status becomes `ReturnedToFaculty`.
+   - **Finalize - Uphold**: Examiner calls `finalizeRevaluation(id, false, note)`. Status becomes `Upheld`, original marks remain unchanged.
+   - **Finalize - Approve**: If changes were recommended, examiner calls `finalizeRevaluation(id, true, note)`. The smart contract appends a NEW result version with reason `Revaluation #id`, sets it as `currentVersion`, and status becomes `Approved`. Old versions are never overwritten.
+
+### F. Off-Chain Idempotent Event Notifications Data Flow
+1. The backend operates an event listener utilizing `ethers` contract listeners combined with a persistent catch-up scanner tracking `last_block` in SQLite.
+2. Blockchain revaluation events (`RevaluationRequested`, `RevaluationScreened`, `RevaluationReviewed`, `RevaluationReturned`, `RevaluationFinalized`) are deduplicated through an idempotent `processed_events` log.
+3. Plain-text privacy-preserving notification emails are dispatched via Nodemailer. Emails strictly contain the request ID, status, and portal link - NEVER raw marks, reasons, or notes.
+4. An in-portal notifications table in SQLite feeds real-time notification popovers and unread counts across Admin, Faculty, Student, and Examiner portals.
+
 ---
 
 ## 4. Security Measures and Vulnerabilities Addressed
@@ -184,13 +205,22 @@ npm run compile
 ```
 
 ### 4. Run Automated Test Suites
-Run all smart contract tests:
+Run the entire automated test suite (147 tests covering smart contracts, revaluation lifecycle, activation, and notifications):
 ```bash
+# Run core smart contract registry tests (83 tests)
 npm run test
-```
-Run backend activation, email invitation, and security test suite:
-```bash
+
+# Run revaluation state machine tests (53 tests)
+npx hardhat test test/Revaluation.test.js
+
+# Run backend revaluation event listener & notifications tests (3 tests)
+npx hardhat test test/backend-revaluation.test.js
+
+# Run backend activation, invitation, and security test suite (8 tests)
 npx hardhat test test/backend-activation.test.js
+
+# Or run all 147 tests in a single command
+npx hardhat test
 ```
 
 ### 5. Start Local Blockchain Node
@@ -240,10 +270,36 @@ Or start them individually:
    - **Faculty 2 (Account #2)**: `0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a`
    - **Student 1 (Account #3)**: `0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6`
    - **Student 2 (Account #4)**: `0x47e179ec3427449b3b9c1b4ee3c3149ce500e45b3f75a2f314f26c17028d10ee`
+   - **Examiner 1 (Account #6)**: `0x4bb55a10b46d5375931a1f430e2aa2e0be860216431232ca88c53a2a5f5ac6db`
+
+### Seeded Demo Accounts (Ready to Test)
+
+| Role | User ID / Roll No | Password | MetaMask Account | Address |
+|---|---|---|---|---|
+| Admin | ADMIN001 | Admin@1234 | Account #0 | 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 |
+| Faculty | FAC001 | Faculty@1234 | Account #1 | 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 |
+| Faculty | FAC002 | Faculty@1234 | Account #2 | 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC |
+| Student | COMP2024001 | Student@1234 | Account #3 | 0x90F79bf6EB2c4f870365E785982E1f101E93b906 |
+| Student | COMP2024002 | Student@1234 | Account #4 | 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65 |
+| Examiner | EXM001 | Examiner@1234 | Account #6 | 0x976EA74026E726554dB657fA54763abd0C3a0aa9 |
+
+### Troubleshooting Local Blockchain Nonce Sync
+If MetaMask reports `Nonce too high` or `Nonce too low` when submitting a transaction after node restart:
+1. In MetaMask, open Settings > Advanced.
+2. Click **Clear activity tab data** (in older versions: **Reset account**).
+3. This resets MetaMask's local nonce cache to match the fresh local blockchain without affecting your balance or private keys.
 
 ---
 
 ## 9. Sample CSV File Formats
+
+### Examiner Import (`samples/examiners.csv`)
+Columns: `publicKey`, `id`, `name`, `role`, `class`, `email`
+```csv
+publicKey,id,name,role,class,email
+0x976EA74026E726554dB657fA54763abd0C3a0aa9,EXM001,Prof. Charles Babbage,EXAMINER,SE-COMP;TE-COMP,charles.babbage@example.com
+0x14dC79964da2C08b23698B3D3cc7Ca32193d9955,EXM002,Dr. Ada Lovelace,EXAMINER,FE-COMP;SE-IT,ada.lovelace@example.com
+```
 
 ### Faculty Import (`samples/faculty.csv`)
 Columns: `publicKey`, `id`, `name`, `role`, `class`, `email`

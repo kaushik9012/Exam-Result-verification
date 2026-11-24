@@ -94,3 +94,104 @@ flowchart TD
     SetAppr --> EmitAppr[Emit CorrectionApproved Event]
     EmitAppr --> UpdateCurrent[New Version Becomes Active; Historical Versions Preserved]
 ```
+
+## 4. Examiner Registration and Invitation Flow
+
+```mermaid
+flowchart TD
+    AdminStart([Admin Logs In]) --> OpenReg[Navigate to Register Examiners]
+    OpenReg --> ChooseMethod{Input Method}
+    ChooseMethod -- Manual Form --> FormInput[Enter Wallet, ID, Name, Classes, Email]
+    ChooseMethod -- Bulk CSV --> CSVUpload[Upload CSV: publicKey,id,name,role,class,email]
+    
+    FormInput --> SubmitTx[Submit registerExaminer on Blockchain]
+    CSVUpload --> BatchTx[Submit registerExaminerBatch on Blockchain, Max 25]
+    
+    SubmitTx --> ValEx{Validate Wallet, ID Uniqueness, and Classes}
+    BatchTx --> ValEx
+    
+    ValEx -- Fail --> RevEx[Transaction Reverted with Custom Error]
+    ValEx -- Pass --> StoreEx[Store User with Role.Examiner & Map Classes]
+    StoreEx --> EmitRegEx[Emit UserRegistered and ClassAssigned Events]
+    EmitRegEx --> PostBackend[POST /api/admin/invite with email, id, role=examiner]
+    PostBackend --> DBInsert[Store User in SQLite with Status Sent & Invitation Token]
+    DBInsert --> MailDispatch[Send Plain-Text Activation Link via Nodemailer]
+    MailDispatch --> ExDone([Examiner Receives Email to Activate Account])
+```
+
+## 5. Revaluation State Machine Workflow
+
+```mermaid
+flowchart TD
+    StuStart([Student Requests Revaluation]) --> ValWindow{Published Result within Window Days?}
+    ValWindow -- Expired --> RevWindow[Revert RevaluationWindowClosed]
+    ValWindow -- Valid --> ValSubs{Validate Subjects, Reason 10-200 chars}
+    ValSubs -- Fail --> RevSub[Revert InvalidSubjectIndex or InvalidReasonLength]
+    ValSubs -- Pass --> CreateReq[Store RevaluationRequest with Status Submitted]
+    CreateReq --> EmitReq[Emit RevaluationRequested Event]
+    
+    CreateReq --> BranchScreen{Action while Submitted}
+    BranchScreen -- Student Withdraws --> WithReq[withdrawRevaluation: Status Withdrawn]
+    BranchScreen -- Examiner Screens --> ScreenAction{Screening Decision}
+    
+    ScreenAction -- Reject --> RejReq[screenRevaluation accept=false, Mandatory Note]
+    RejReq --> SetRej[Status Rejected: RevaluationScreened emitted]
+    
+    ScreenAction -- Accept --> FwdReq[screenRevaluation accept=true, Select Assigned Faculty]
+    FwdReq --> SetWF[Status WithFaculty: RevaluationScreened emitted]
+    
+    SetWF --> FacReview([Assigned Faculty Reviews Examination Paper])
+    FacReview --> FacChoice{Faculty Recommendation}
+    
+    FacChoice -- No Change --> SubNoChange[submitFacultyReview changeRecommended=false]
+    FacChoice -- Change Recommended --> SubChange[submitFacultyReview changeRecommended=true, Input Revised Marks]
+    
+    SubNoChange --> SetFR[Status FacultyReviewed, proposedHash Computed]
+    SubChange --> SetFR
+    
+    SetFR --> ExReview([Assigned Examiner Evaluates Review])
+    ExReview --> ExDecision{Examiner Decision}
+    
+    ExDecision -- Return to Faculty --> RetFac{Has Return Limit Been Reached?}
+    RetFac -- Yes --> RevLimit[Revert ReturnLimitReached: Max 1 Return]
+    RetFac -- No --> ExecReturn[returnToFaculty with Note: Status ReturnedToFaculty]
+    ExecReturn --> SetWF
+    
+    ExDecision -- Uphold Marks --> FinalUphold[finalizeRevaluation approve=false with Note]
+    FinalUphold --> SetUpheld[Status Upheld: Current Version Marks Unaltered]
+    
+    ExDecision -- Approve Correction --> CheckRec{Was Change Recommended?}
+    CheckRec -- No --> RevNoRec[Revert ChangeNotRecommended]
+    CheckRec -- Yes --> FinalApprove[finalizeRevaluation approve=true with Note]
+    FinalApprove --> AppendVer[Append New Result Version, reason 'Revaluation #id']
+    AppendVer --> SetApproved[Status Approved: New Version Set to Current]
+    AppendVer --> EmitFinal[Emit RevaluationFinalized Event with New Hash]
+```
+
+## 6. Backend Off-Chain Idempotent Notifications Pipeline
+
+```mermaid
+flowchart TD
+    ChainEvent([Smart Contract Emits Revaluation Event]) --> Listener[ethers Contract Event Listener & Catch-Up Scan]
+    Listener --> ReadSync[Query event_sync_state for Last Processed Block]
+    ReadSync --> EvLoop[Iterate Confirmed Blockchain Events]
+    EvLoop --> CheckIdemp{Event in processed_events SQLite Table?}
+    CheckIdemp -- Yes --> SkipEv[Skip Duplicate Event: Guarantee Idempotency]
+    CheckIdemp -- No --> RecordEv[Record Event in processed_events Table]
+    
+    RecordEv --> RouteEv{Event Type}
+    RouteEv -- RevaluationRequested --> NotifyExStu[Notify Class Examiners and Student]
+    RouteEv -- RevaluationScreened --> NotifyFacStu[Notify Assigned Faculty and Student]
+    RouteEv -- RevaluationReviewed --> NotifyEx[Notify Assigned Examiner]
+    RouteEv -- RevaluationReturned --> NotifyFac[Notify Assigned Faculty]
+    RouteEv -- RevaluationFinalized --> NotifyStuFin[Notify Student with Outcome]
+    
+    NotifyExStu --> InsertNotif[Insert In-Portal Notification Record in SQLite]
+    NotifyFacStu --> InsertNotif
+    NotifyEx --> InsertNotif
+    NotifyFac --> InsertNotif
+    NotifyStuFin --> InsertNotif
+    
+    InsertNotif --> SendMail[Send Plain-Text Email via Nodemailer: Request ID + Status Only]
+    SendMail --> PortalSync[User Receives Email and Sees Badge in In-Portal Inbox]
+```

@@ -95,7 +95,7 @@ async function processUserInvitation(entry, contract) {
   }
 
   const roleNum = Number(onChainUser.role !== undefined ? onChainUser.role : onChainUser[3]);
-  const roleStr = roleNum === 2 ? 'faculty' : roleNum === 3 ? 'student' : 'admin';
+  const roleStr = roleNum === 2 ? 'faculty' : roleNum === 3 ? 'student' : roleNum === 4 ? 'examiner' : 'admin';
 
   // Check if email is already taken by another user
   const existingEmailUser = findUserByEmail.get(entry.email);

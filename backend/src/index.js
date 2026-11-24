@@ -18,6 +18,8 @@ const logger = require('./logger');
 
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
+const notificationsRoutes = require('./routes/notifications');
+const { startEventListener } = require('./eventListener');
 
 // --------------- Validate required env vars ---------------
 
@@ -66,6 +68,7 @@ app.use('/api/auth', authLimiter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/notifications', notificationsRoutes);
 
 // Health check
 app.get('/api/health', (_req, res) => {
@@ -123,4 +126,5 @@ const PORT = parseInt(process.env.PORT, 10) || 3001;
 
 app.listen(PORT, () => {
   logger.info('Server started', { port: PORT });
+  startEventListener();
 });

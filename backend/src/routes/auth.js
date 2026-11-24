@@ -544,4 +544,45 @@ router.post('/change-password', authenticate, (req, res) => {
   return res.json({ message: 'Password changed successfully' });
 });
 
+// --------------- GET /api/auth/faculty ---------------
+
+router.get('/faculty', authenticate, async (req, res) => {
+  try {
+    const classHash = req.query.classHash;
+    const contract = getContract();
+    const facultyUsers = db.prepare("SELECT id, wallet, email FROM users WHERE role = 'faculty' AND status = 'Activated'").all();
+    const matched = [];
+    for (const f of facultyUsers) {
+      if (!f.wallet) continue;
+      let isAssigned = true;
+      if (classHash) {
+        try {
+          isAssigned = await contract.facultyClasses(f.wallet, classHash);
+        } catch {
+          isAssigned = false;
+        }
+      }
+      if (isAssigned) {
+        let onChainName = f.id;
+        try {
+          const onChainUser = await contract.getUser(f.wallet);
+          if (onChainUser && onChainUser.name) onChainName = onChainUser.name;
+        } catch {
+          // Fallback
+        }
+        matched.push({
+          id: f.id,
+          name: onChainName,
+          wallet: f.wallet,
+          email: f.email,
+        });
+      }
+    }
+    return res.json({ faculty: matched });
+  } catch (err) {
+    logger.error('Error fetching class faculty', { error: err.message });
+    return res.status(500).json({ error: 'Failed to fetch faculty list' });
+  }
+});
+
 module.exports = router;

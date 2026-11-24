@@ -2,25 +2,35 @@ import React from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useWeb3 } from '../context/Web3Context';
+import NotificationsPopover from './NotificationsPopover';
 
 const NAV_ITEMS = {
   admin: [
     { to: '/admin', label: 'Overview', end: true },
     { to: '/admin/register-faculty', label: 'Register Faculty' },
     { to: '/admin/register-students', label: 'Register Students' },
+    { to: '/admin/register-examiners', label: 'Register Examiners' },
     { to: '/admin/manage-users', label: 'Manage Users' },
+    { to: '/admin/revaluations', label: 'Revaluations' },
     { to: '/admin/corrections', label: 'Corrections' },
     { to: '/admin/audit', label: 'Audit Trail' },
   ],
   faculty: [
     { to: '/faculty', label: 'My Classes', end: true },
     { to: '/faculty/enter-results', label: 'Enter Results' },
+    { to: '/faculty/revaluations', label: 'Revaluation Reviews' },
     { to: '/faculty/corrections', label: 'Corrections' },
     { to: '/faculty/audit', label: 'Audit Trail' },
   ],
   student: [
     { to: '/student', label: 'My Result', end: true },
     { to: '/student/history', label: 'Result History' },
+    { to: '/student/revaluation', label: 'Revaluation' },
+  ],
+  examiner: [
+    { to: '/examiner', label: 'Overview', end: true },
+    { to: '/examiner/queue', label: 'Queues' },
+    { to: '/examiner/audit', label: 'Audit Trail' },
   ],
 };
 
@@ -57,23 +67,31 @@ export default function Layout({ role }) {
       )}
       <header className="topbar">
         <span className="topbar__title">Exam Result Registry</span>
-        <div className="topbar__info">
+        <div className="topbar__info" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <NotificationsPopover />
           <span className="topbar__badge">{getNetworkName(chainId)}</span>
           <span className="topbar__badge">{role?.toUpperCase()}</span>
           <span className="topbar__wallet" title={account}>{shortenAddress(account)}</span>
-          <button className="btn btn--small" onClick={handleLogout}
-            style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', border: '1px solid rgba(255,255,255,0.3)' }}>
+          <button
+            className="btn btn--small"
+            onClick={handleLogout}
+            style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', border: '1px solid rgba(255,255,255,0.3)' }}
+          >
             Logout
           </button>
         </div>
       </header>
       <div className="layout">
         <nav className="sidebar">
-          {items.map(item => (
-            <NavLink key={item.to} to={item.to} end={item.end}
+          {items.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
               className={({ isActive }) =>
                 `sidebar__link ${isActive ? 'sidebar__link--active' : ''}`
-              }>
+              }
+            >
               {item.label}
             </NavLink>
           ))}

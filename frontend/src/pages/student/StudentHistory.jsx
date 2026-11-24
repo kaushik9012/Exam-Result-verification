@@ -95,7 +95,7 @@ export default function StudentHistory() {
             </div>
 
             <p style={{ fontSize: '0.9rem', marginBottom: '1rem' }}>
-              <strong>Correction Reason / Note:</strong> {ver.reason}
+              <strong>Version Reason / Note:</strong> {ver.reason}
             </p>
 
             <div className="table-container">

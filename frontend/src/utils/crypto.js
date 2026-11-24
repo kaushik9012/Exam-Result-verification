@@ -37,6 +37,19 @@ const CUSTOM_ERROR_SELECTORS = {
   '0x1a87e38f': 'This correction request has already been processed (CorrectionAlreadyProcessed).',
   '0x17c9135a': 'The contract does not accept direct Ether payments (NoEtherAccepted).',
   '0x6d2c4740': 'This class is already assigned to this faculty (ClassAlreadyAssigned).',
+  '0xe0a6916e': 'Examiner is not assigned to the student class (NotAssignedExaminer).',
+  '0xb9095330': 'The revaluation request window has closed for this result version (RevaluationWindowClosed).',
+  '0x9b0a8cd0': 'An open revaluation request already exists for this result version (DuplicateOpenRevaluation).',
+  '0x1117a646': 'Action not permitted in current revaluation status (InvalidStatusTransition).',
+  '0x8a19b994': 'The selected faculty is not assigned to the student class or is inactive (NotAssignedFaculty).',
+  '0x5b162e4e': 'No mark change was recommended by faculty (ChangeNotRecommended).',
+  '0xdaf6e643': 'Revaluation request has already been returned to faculty once (ReturnLimitReached).',
+  '0x2cce1f45': 'Invalid, duplicate, or out-of-range subject index selected (InvalidSubjectIndex).',
+  '0xeb1c1a46': 'Reason must be between 10 and 200 characters (InvalidReasonLength).',
+  '0x26de9e5b': 'Faculty remarks must be between 10 and 200 characters (InvalidRemarksLength).',
+  '0x715d13c1': 'Examiner note must be between 10 and 200 characters (InvalidNoteLength).',
+  '0x733e4732': 'Revaluation request not found (RevaluationNotFound).',
+  '0x392334ed': 'Revaluation window must be between 1 and 30 days (InvalidWindow).',
 };
 
 /**
@@ -132,6 +145,45 @@ export function mapContractError(error) {
   }
   if (message.includes('NotPendingAdmin')) {
     return 'Your wallet is not the designated pending admin.';
+  }
+  if (message.includes('NotAssignedExaminer')) {
+    return 'Examiner is not assigned to the student class.';
+  }
+  if (message.includes('RevaluationWindowClosed')) {
+    return 'The revaluation request window has closed for this result version.';
+  }
+  if (message.includes('DuplicateOpenRevaluation')) {
+    return 'An open revaluation request already exists for this result version.';
+  }
+  if (message.includes('InvalidStatusTransition')) {
+    return 'Action not permitted in current revaluation status.';
+  }
+  if (message.includes('NotAssignedFaculty')) {
+    return 'The selected faculty is not assigned to the student class or is inactive.';
+  }
+  if (message.includes('ChangeNotRecommended')) {
+    return 'No mark change was recommended by faculty.';
+  }
+  if (message.includes('ReturnLimitReached')) {
+    return 'Revaluation request has already been returned to faculty once.';
+  }
+  if (message.includes('InvalidSubjectIndex')) {
+    return 'Invalid, duplicate, or out-of-range subject index selected.';
+  }
+  if (message.includes('InvalidReasonLength')) {
+    return 'Reason must be between 10 and 200 characters.';
+  }
+  if (message.includes('InvalidRemarksLength')) {
+    return 'Faculty remarks must be between 10 and 200 characters.';
+  }
+  if (message.includes('InvalidNoteLength')) {
+    return 'Examiner note must be between 10 and 200 characters.';
+  }
+  if (message.includes('RevaluationNotFound')) {
+    return 'Revaluation request not found.';
+  }
+  if (message.includes('InvalidWindow')) {
+    return 'Revaluation window must be between 1 and 30 days.';
   }
   if (message.includes('user rejected') || message.includes('ACTION_REJECTED')) {
     return 'Transaction was rejected in MetaMask.';

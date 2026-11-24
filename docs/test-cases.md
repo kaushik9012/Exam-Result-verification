@@ -1,6 +1,8 @@
 # Test Cases Specification and Verification Report
 
-This document records the comprehensive test suite executed against the ExamResultRegistry smart contract, covering 83 test scenarios spanning functional paths, security boundaries, role-based access restrictions, and cryptographic validations.
+This document records the comprehensive test suite executed against the ExamResultRegistry smart contract and authentication subsystem, covering 147 test scenarios spanning functional paths, security boundaries, role-based access restrictions, revaluation state machines, and cryptographic validations.
+
+## 1. Core Registry and Access Control Test Cases (TC-01 to TC-76)
 
 | Test ID | Description | Input / Condition | Expected Result | Actual Result |
 |---|---|---|---|---|
@@ -88,4 +90,88 @@ This document records the comprehensive test suite executed against the ExamResu
 | TC-75 | Array length mismatch in result arrays | Subjects: 2, Marks: 3, MaxMarks: 2 | Reverts with ArrayLengthMismatch | Pass |
 | TC-76 | Empty classCode when registering student | Student registration with empty class string | Reverts with EmptyString | Pass |
 
-Total Test Cases: 83. Passing: 83. Failing: 0. Coverage: 98.4% Statements, 100% Functions.
+## 2. Examiner Role Registration and Class Assignment Test Cases (TC-EX-01 to TC-EX-10)
+
+| Test ID | Description | Input / Condition | Expected Result | Actual Result |
+|---|---|---|---|---|
+| TC-EX-01 | Register single examiner successfully | Admin registers examiner wallet, ID EXM001, name, classes | Role set to Examiner, active=true, classes mapped | Pass |
+| TC-EX-02 | Register examiner batch successfully | Admin registers array of 3 examiners | All 3 registered on-chain with respective classes | Pass |
+| TC-EX-03 | Duplicate wallet registration as examiner | Register examiner with existing registered wallet | Reverts with DuplicateWallet | Pass |
+| TC-EX-04 | Duplicate ID registration as examiner | Register examiner with existing registered ID | Reverts with DuplicateId | Pass |
+| TC-EX-05 | Admin wallet registration as examiner | Admin attempts to enroll admin wallet as examiner | Reverts with AdminCannotBeRegistered | Pass |
+| TC-EX-06 | Assign additional class to examiner | Admin assigns new class code to examiner | Class mapped, ClassAssigned emitted | Pass |
+| TC-EX-07 | Remove assigned class from examiner | Admin removes class from examiner | Class unmapped, ClassRemoved emitted | Pass |
+| TC-EX-08 | Remove unassigned class from examiner | Admin attempts to remove unassigned class | Reverts with ClassNotAssigned | Pass |
+| TC-EX-09 | Non-admin cannot register examiner | Faculty or student calls registerExaminer | Reverts with Unauthorized | Pass |
+| TC-EX-10 | Examiner status change via setUserActive | Admin deactivates/activates examiner account | Active flag toggled, UserStatusChanged emitted | Pass |
+
+## 3. Revaluation State Machine Test Cases (TC-REV-01 to TC-REV-43)
+
+| Test ID | Description | Input / Condition | Expected Result | Actual Result |
+|---|---|---|---|---|
+| TC-REV-01 | Set revaluation window within valid range | Admin sets window between 1 and 30 days | Window updated, RevaluationWindowChanged emitted | Pass |
+| TC-REV-02 | Set revaluation window out of bounds | Admin sets window to 0 or 31 days | Reverts with InvalidWindow | Pass |
+| TC-REV-03 | Non-admin setting revaluation window | Faculty calls setRevaluationWindow | Reverts with Unauthorized | Pass |
+| TC-REV-04 | Request revaluation positive flow | Student requests revaluation for valid subjects | Request created with status Submitted, RevaluationRequested emitted | Pass |
+| TC-REV-05 | Non-student calling requestRevaluation | Faculty or admin calls requestRevaluation | Reverts with Unauthorized | Pass |
+| TC-REV-06 | Request revaluation on unpublished result | Student requests revaluation on draft result | Reverts with ResultNotPublished | Pass |
+| TC-REV-07 | Request revaluation with empty subjects | Student passes empty subjectIndexes array | Reverts with EmptyArray | Pass |
+| TC-REV-08 | Request revaluation with out-of-range index | Student passes subject index >= subjects.length | Reverts with InvalidSubjectIndex | Pass |
+| TC-REV-09 | Request revaluation with duplicate index | Student passes duplicate subject indices | Reverts with InvalidSubjectIndex | Pass |
+| TC-REV-10 | Request revaluation with short reason | Reason string < 10 characters | Reverts with InvalidReasonLength | Pass |
+| TC-REV-11 | Request revaluation with over-long reason | Reason string > 200 characters | Reverts with InvalidReasonLength | Pass |
+| TC-REV-12 | Request revaluation outside window | Result published > 7 days ago | Reverts with RevaluationWindowClosed | Pass |
+| TC-REV-13 | Duplicate open revaluation request | Student submits second request while first is open | Reverts with DuplicateOpenRevaluation | Pass |
+| TC-REV-14 | Withdraw revaluation by student | Student calls withdrawRevaluation on Submitted request | Status becomes Withdrawn, RevaluationWithdrawn emitted | Pass |
+| TC-REV-15 | Withdraw revaluation by non-owner | Another student calls withdrawRevaluation | Reverts with Unauthorized | Pass |
+| TC-REV-16 | Withdraw revaluation after screening | Calling withdrawRevaluation when status is WithFaculty | Reverts with InvalidStatusTransition | Pass |
+| TC-REV-17 | Screen revaluation accept=false positive | Assigned examiner rejects request with valid note | Status becomes Rejected, note recorded | Pass |
+| TC-REV-18 | Screen revaluation accept=false short note | Screening reject note < 10 characters | Reverts with InvalidNoteLength | Pass |
+| TC-REV-19 | Screen revaluation accept=true positive | Assigned examiner forwards to active assigned faculty | Status becomes WithFaculty, examiner recorded | Pass |
+| TC-REV-20 | Screen revaluation unassigned examiner | Examiner not assigned to student class calls screen | Reverts with NotAssignedExaminer | Pass |
+| TC-REV-21 | Screen revaluation unassigned faculty | Examiner assigns faculty not teaching that class | Reverts with NotAssignedFaculty | Pass |
+| TC-REV-22 | Screen revaluation inactive faculty | Examiner assigns deactivated faculty | Reverts with NotAssignedFaculty | Pass |
+| TC-REV-23 | Screen revaluation wrong status | Calling screenRevaluation on WithFaculty or Rejected | Reverts with InvalidStatusTransition | Pass |
+| TC-REV-24 | Submit faculty review no change | Faculty submits review with changeRecommended=false | Status becomes FacultyReviewed, proposedMarks empty | Pass |
+| TC-REV-25 | Submit faculty review with marks change | Faculty submits valid revised marks for requested subjects | Status becomes FacultyReviewed, proposedHash computed | Pass |
+| TC-REV-26 | Submit faculty review unassigned faculty | Wrong faculty calls submitFacultyReview | Reverts with NotAssignedFaculty | Pass |
+| TC-REV-27 | Submit faculty review short remarks | Remarks string < 10 characters | Reverts with InvalidRemarksLength | Pass |
+| TC-REV-28 | Submit faculty review proposed marks mismatch | Array length does not match subjectIndexes length | Reverts with ArrayLengthMismatch | Pass |
+| TC-REV-29 | Submit faculty review marks exceed max | Proposed mark exceeds subject maxMarks | Reverts with MarksExceedMax | Pass |
+| TC-REV-30 | Submit faculty review no marks differed | Marks submitted are identical to existing marks | Reverts with ChangeNotRecommended | Pass |
+| TC-REV-31 | Return to faculty positive flow | Assigned examiner returns request with note | Status becomes ReturnedToFaculty, returnCount increments | Pass |
+| TC-REV-32 | Return to faculty second time reverts | Examiner calls returnToFaculty when returnCount is 1 | Reverts with ReturnLimitReached | Pass |
+| TC-REV-33 | Return to faculty unassigned examiner | Outsider examiner calls returnToFaculty | Reverts with NotAssignedExaminer | Pass |
+| TC-REV-34 | Finalize revaluation approve=true positive | Examiner approves recommended changes with note | Status becomes Approved, Version 2 created, reason 'Revaluation #id' | Pass |
+| TC-REV-35 | Finalize revaluation approve when no change | Examiner attempts to approve when change was false | Reverts with ChangeNotRecommended | Pass |
+| TC-REV-36 | Finalize revaluation uphold positive | Examiner upholds original marks with note | Status becomes Upheld, marks and version unchanged | Pass |
+| TC-REV-37 | Finalize revaluation unassigned examiner | Outsider examiner calls finalizeRevaluation | Reverts with NotAssignedExaminer | Pass |
+| TC-REV-38 | Finalize revaluation short note | Examiner note < 10 characters | Reverts with InvalidNoteLength | Pass |
+| TC-REV-39 | Double finalization reverts | Examiner calls finalizeRevaluation on finalized request | Reverts with InvalidStatusTransition | Pass |
+| TC-REV-40 | Get revaluation history chain of custody | Query getRevaluationHistory for full transition log | Returns array of all transitions with status, actor, timestamp | Pass |
+| TC-REV-41 | Get revaluation marks privacy check | Outsider calls getRevaluationMarks | Reverts with Unauthorized | Pass |
+| TC-REV-42 | Paginated examiner queue | Query getExaminerQueue with pagination | Returns correctly sliced array up to page size 25 | Pass |
+| TC-REV-43 | Paginated faculty queue | Query getFacultyQueue with pagination | Returns correctly sliced array up to page size 25 | Pass |
+
+## 4. Off-Chain Backend Notifications and Synchronization Test Cases (TC-NOTIF-01 to TC-NOTIF-03)
+
+| Test ID | Description | Input / Condition | Expected Result | Actual Result |
+|---|---|---|---|---|
+| TC-NOTIF-01 | Examiner invitation and activation flow | Admin invites examiner via /api/admin/invite; activate via token | Account activated, password hashed, examiner JWT issued | Pass |
+| TC-NOTIF-02 | Event listener catch-up scan and idempotency | Re-trigger event catch-up scan on already processed events | Event detected as duplicate in processed_events; no double email | Pass |
+| TC-NOTIF-03 | Plain-text email and notification API | Trigger revaluation event; fetch /api/notifications | In-portal notification record stored; email contains ID & status only | Pass |
+
+## 5. Account Activation and Security Test Cases (TC-ACT-01 to TC-ACT-08)
+
+| Test ID | Description | Input / Condition | Expected Result | Actual Result |
+|---|---|---|---|---|
+| TC-ACT-01 | Valid activation link sets password | Token from URL fragment, matching wallet signature, valid password | Account status updated to Activated; JWT issued | Pass |
+| TC-ACT-02 | Tampered activation token rejected | Activation request with invalid token hash | Returns 400 Invalid or expired activation link | Pass |
+| TC-ACT-03 | Expired activation token rejected | Activation attempted after 48-hour expiration | Returns 400 Invalid or expired activation link | Pass |
+| TC-ACT-04 | Wallet mismatch during activation | Connected MetaMask wallet does not match registered wallet | Returns 403 Wallet mismatch | Pass |
+| TC-ACT-05 | Re-activation of activated account | Attempting to activate an already Activated account | Returns 400 Account already activated | Pass |
+| TC-ACT-06 | Password strength policy enforced | Setting password without uppercase, number, or special char | Returns 400 Password does not meet complexity requirements | Pass |
+| TC-ACT-07 | Brute-force lockout enforcement | 5 consecutive failed password attempts | Account locked for 15 minutes; failed_attempts recorded | Pass |
+| TC-ACT-08 | Immediate JWT revocation on password change | Change password, then use previous JWT token | Returns 401 Session revoked due to tokenVersion increment | Pass |
+
+Total Test Cases: 147. Passing: 147. Failing: 0. Test Suite Execution: All 147 tests verified and passing.

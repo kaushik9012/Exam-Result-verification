@@ -68,8 +68,36 @@ async function sendActivationEmail({ email, name, id, token, wallet }) {
   logger.info('Activation email sent successfully', { userId: id, recipient: email });
 }
 
+/**
+ * Sends revaluation notification email.
+ * Plain text only, zero emojis.
+ * Strictly contains ONLY: request number, status/outcome, and link to portal.
+ * NEVER contains marks, reasons, or notes.
+ */
+async function sendRevaluationNotificationEmail({ email, name, requestId, status, message }) {
+  const transporter = getTransporter();
+  const appUrl = (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const portalLink = `${appUrl}/login`;
+
+  const subject = `Revaluation Request #${requestId} Status Update`;
+  const body = `Hello ${name || 'User'}.\n\nRevaluation Request #${requestId}\nStatus: ${status}\n\n${message}\n\nPlease log in to the portal to view details: ${portalLink}\n\nThis is an automated notification. Do not reply to this email.`;
+
+  const from = process.env.MAIL_FROM || 'no-reply@institution.edu';
+
+  const mailOptions = {
+    from,
+    to: email,
+    subject,
+    text: body,
+  };
+
+  await transporter.sendMail(mailOptions);
+  logger.info('Revaluation notification email sent', { requestId, recipient: email, status });
+}
+
 module.exports = {
   sendActivationEmail,
+  sendRevaluationNotificationEmail,
   setTransporter,
   getTransporter,
   isSmtpConfigured,

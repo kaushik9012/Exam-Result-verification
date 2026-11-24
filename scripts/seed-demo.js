@@ -49,6 +49,20 @@ async function main() {
   const student1 = accounts[3];
   const student2 = accounts[4];
   const student3 = accounts[5];
+  const examiner1 = accounts[6];
+
+  // 2b. Examiner
+  console.log("\nChecking / Registering examiner...");
+  const exm1Wallet = await contract.getWalletById("EXM001");
+  if (exm1Wallet === hre.ethers.ZeroAddress) {
+    const tx = await contract.registerExaminer(
+      examiner1.address, "EXM001", "Prof. Charles Babbage", ["SE-COMP", "TE-COMP"]
+    );
+    await tx.wait();
+    console.log("  Registered EXM001 (Prof. Charles Babbage) =>", examiner1.address);
+  } else {
+    console.log("  EXM001 already registered =>", exm1Wallet);
+  }
 
   console.log("\nChecking / Registering students...");
   const stu1Wallet = await contract.getWalletById("COMP2024001");
@@ -175,6 +189,13 @@ async function main() {
       email: "rohan.joshi@example.com",
       password: "Student@1234",
     },
+    {
+      id: "EXM001",
+      role: "examiner",
+      wallet: examiner1.address,
+      email: "charles.babbage@example.com",
+      password: "Examiner@1234",
+    },
   ];
 
   for (const u of usersToSeed) {
@@ -224,6 +245,11 @@ async function main() {
   console.log("   - Roll No:  COMP2024002");
   console.log("   - Password: Student@1234");
   console.log("   - Wallet:   Account #4 (0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65)");
+  console.log("5. EXAMINER (Prof. Charles Babbage):");
+  console.log("   - ID:       EXM001");
+  console.log("   - Password: Examiner@1234");
+  console.log("   - Wallet:   Account #6 (0x976EA74026E726554dB657fA54763abd0C3a0aa9)");
+  console.log("   - Classes:  SE-COMP, TE-COMP");
   console.log("=======================================================\n");
 }
 

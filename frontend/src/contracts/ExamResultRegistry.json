@@ -35,6 +35,11 @@
     },
     {
       "inputs": [],
+      "name": "ChangeNotRecommended",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "ClassAlreadyAssigned",
       "type": "error"
     },
@@ -42,7 +47,7 @@
       "inputs": [
         {
           "internalType": "address",
-          "name": "faculty",
+          "name": "user",
           "type": "address"
         },
         {
@@ -84,6 +89,11 @@
         }
       ],
       "name": "DuplicateInBatch",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "DuplicateOpenRevaluation",
       "type": "error"
     },
     {
@@ -141,6 +151,26 @@
       "type": "error"
     },
     {
+      "inputs": [],
+      "name": "InvalidNoteLength",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidReasonLength",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidRemarksLength",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidStatusTransition",
+      "type": "error"
+    },
+    {
       "inputs": [
         {
           "internalType": "string",
@@ -154,6 +184,16 @@
         }
       ],
       "name": "InvalidStringLength",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidSubjectIndex",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidWindow",
       "type": "error"
     },
     {
@@ -184,6 +224,16 @@
     },
     {
       "inputs": [],
+      "name": "NotAssignedExaminer",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NotAssignedFaculty",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "NotPendingAdmin",
       "type": "error"
     },
@@ -200,6 +250,21 @@
     {
       "inputs": [],
       "name": "ResultNotPublished",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ReturnLimitReached",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "RevaluationNotFound",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "RevaluationWindowClosed",
       "type": "error"
     },
     {
@@ -283,7 +348,7 @@
         {
           "indexed": true,
           "internalType": "address",
-          "name": "faculty",
+          "name": "user",
           "type": "address"
         },
         {
@@ -314,7 +379,7 @@
         {
           "indexed": true,
           "internalType": "address",
-          "name": "faculty",
+          "name": "user",
           "type": "address"
         },
         {
@@ -559,6 +624,181 @@
       "inputs": [
         {
           "indexed": true,
+          "internalType": "uint256",
+          "name": "id",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "examiner",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "approved",
+          "type": "bool"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint32",
+          "name": "newVersion",
+          "type": "uint32"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "newResultHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "RevaluationFinalized",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "id",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "resultKey",
+          "type": "bytes32"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "student",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint32",
+          "name": "version",
+          "type": "uint32"
+        }
+      ],
+      "name": "RevaluationRequested",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "id",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "examiner",
+          "type": "address"
+        }
+      ],
+      "name": "RevaluationReturned",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "id",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "faculty",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "changeRecommended",
+          "type": "bool"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "proposedHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "RevaluationReviewed",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "id",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "examiner",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "accepted",
+          "type": "bool"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "faculty",
+          "type": "address"
+        }
+      ],
+      "name": "RevaluationScreened",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "daysWindow",
+          "type": "uint256"
+        }
+      ],
+      "name": "RevaluationWindowChanged",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "id",
+          "type": "uint256"
+        }
+      ],
+      "name": "RevaluationWithdrawn",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
           "internalType": "address",
           "name": "wallet",
           "type": "address"
@@ -657,6 +897,24 @@
       "inputs": [
         {
           "internalType": "address",
+          "name": "_examiner",
+          "type": "address"
+        },
+        {
+          "internalType": "string",
+          "name": "_classCode",
+          "type": "string"
+        }
+      ],
+      "name": "assignClassToExaminer",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
           "name": "_faculty",
           "type": "address"
         },
@@ -735,12 +993,170 @@
           "type": "bytes32"
         }
       ],
+      "name": "examinerClasses",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
       "name": "facultyClasses",
       "outputs": [
         {
           "internalType": "bool",
           "name": "",
           "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_id",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "_approve",
+          "type": "bool"
+        },
+        {
+          "internalType": "string",
+          "name": "_note",
+          "type": "string"
+        }
+      ],
+      "name": "finalizeRevaluation",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_offset",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_limit",
+          "type": "uint256"
+        }
+      ],
+      "name": "getAllRevaluations",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "id",
+              "type": "uint256"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "resultKey",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "resultVersion",
+              "type": "uint32"
+            },
+            {
+              "internalType": "address",
+              "name": "student",
+              "type": "address"
+            },
+            {
+              "internalType": "address",
+              "name": "examiner",
+              "type": "address"
+            },
+            {
+              "internalType": "address",
+              "name": "faculty",
+              "type": "address"
+            },
+            {
+              "internalType": "uint8[]",
+              "name": "subjectIndexes",
+              "type": "uint8[]"
+            },
+            {
+              "internalType": "string",
+              "name": "reason",
+              "type": "string"
+            },
+            {
+              "internalType": "enum ExamResultRegistry.RevaluationStatus",
+              "name": "status",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint16[]",
+              "name": "proposedMarks",
+              "type": "uint16[]"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "proposedHash",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "string",
+              "name": "examinerNote",
+              "type": "string"
+            },
+            {
+              "internalType": "string",
+              "name": "facultyRemarks",
+              "type": "string"
+            },
+            {
+              "internalType": "uint8",
+              "name": "returnCount",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint64",
+              "name": "createdAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "updatedAt",
+              "type": "uint64"
+            }
+          ],
+          "internalType": "struct ExamResultRegistry.RevaluationRequest[]",
+          "name": "reqs",
+          "type": "tuple[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "total",
+          "type": "uint256"
         }
       ],
       "stateMutability": "view",
@@ -873,6 +1289,93 @@
       "inputs": [
         {
           "internalType": "address",
+          "name": "_examiner",
+          "type": "address"
+        }
+      ],
+      "name": "getExaminerClasses",
+      "outputs": [
+        {
+          "internalType": "bytes32[]",
+          "name": "hashes",
+          "type": "bytes32[]"
+        },
+        {
+          "internalType": "string[]",
+          "name": "labels",
+          "type": "string[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_examiner",
+          "type": "address"
+        },
+        {
+          "internalType": "enum ExamResultRegistry.RevaluationStatus",
+          "name": "_status",
+          "type": "uint8"
+        }
+      ],
+      "name": "getExaminerQueue",
+      "outputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "",
+          "type": "uint256[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_examiner",
+          "type": "address"
+        },
+        {
+          "internalType": "enum ExamResultRegistry.RevaluationStatus",
+          "name": "_status",
+          "type": "uint8"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_offset",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_limit",
+          "type": "uint256"
+        }
+      ],
+      "name": "getExaminerQueue",
+      "outputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "ids",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "total",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
           "name": "_faculty",
           "type": "address"
         }
@@ -888,6 +1391,69 @@
           "internalType": "string[]",
           "name": "labels",
           "type": "string[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_faculty",
+          "type": "address"
+        },
+        {
+          "internalType": "enum ExamResultRegistry.RevaluationStatus",
+          "name": "_status",
+          "type": "uint8"
+        }
+      ],
+      "name": "getFacultyQueue",
+      "outputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "",
+          "type": "uint256[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_faculty",
+          "type": "address"
+        },
+        {
+          "internalType": "enum ExamResultRegistry.RevaluationStatus",
+          "name": "_status",
+          "type": "uint8"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_offset",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_limit",
+          "type": "uint256"
+        }
+      ],
+      "name": "getFacultyQueue",
+      "outputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "ids",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "total",
+          "type": "uint256"
         }
       ],
       "stateMutability": "view",
@@ -1001,6 +1567,177 @@
     {
       "inputs": [
         {
+          "internalType": "uint256",
+          "name": "_id",
+          "type": "uint256"
+        }
+      ],
+      "name": "getRevaluation",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "id",
+              "type": "uint256"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "resultKey",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "uint32",
+              "name": "resultVersion",
+              "type": "uint32"
+            },
+            {
+              "internalType": "address",
+              "name": "student",
+              "type": "address"
+            },
+            {
+              "internalType": "address",
+              "name": "examiner",
+              "type": "address"
+            },
+            {
+              "internalType": "address",
+              "name": "faculty",
+              "type": "address"
+            },
+            {
+              "internalType": "uint8[]",
+              "name": "subjectIndexes",
+              "type": "uint8[]"
+            },
+            {
+              "internalType": "string",
+              "name": "reason",
+              "type": "string"
+            },
+            {
+              "internalType": "enum ExamResultRegistry.RevaluationStatus",
+              "name": "status",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint16[]",
+              "name": "proposedMarks",
+              "type": "uint16[]"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "proposedHash",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "string",
+              "name": "examinerNote",
+              "type": "string"
+            },
+            {
+              "internalType": "string",
+              "name": "facultyRemarks",
+              "type": "string"
+            },
+            {
+              "internalType": "uint8",
+              "name": "returnCount",
+              "type": "uint8"
+            },
+            {
+              "internalType": "uint64",
+              "name": "createdAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "updatedAt",
+              "type": "uint64"
+            }
+          ],
+          "internalType": "struct ExamResultRegistry.RevaluationRequest",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_id",
+          "type": "uint256"
+        }
+      ],
+      "name": "getRevaluationHistory",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "enum ExamResultRegistry.RevaluationStatus",
+              "name": "status",
+              "type": "uint8"
+            },
+            {
+              "internalType": "address",
+              "name": "actor",
+              "type": "address"
+            },
+            {
+              "internalType": "uint64",
+              "name": "timestamp",
+              "type": "uint64"
+            }
+          ],
+          "internalType": "struct ExamResultRegistry.RevaluationTransition[]",
+          "name": "",
+          "type": "tuple[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_id",
+          "type": "uint256"
+        }
+      ],
+      "name": "getRevaluationMarks",
+      "outputs": [
+        {
+          "internalType": "string[]",
+          "name": "subjects",
+          "type": "string[]"
+        },
+        {
+          "internalType": "uint16[]",
+          "name": "currentMarks",
+          "type": "uint16[]"
+        },
+        {
+          "internalType": "uint16[]",
+          "name": "maxMarks",
+          "type": "uint16[]"
+        },
+        {
+          "internalType": "uint16[]",
+          "name": "proposedMarks",
+          "type": "uint16[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
           "internalType": "address",
           "name": "_student",
           "type": "address"
@@ -1017,6 +1754,25 @@
           "internalType": "string",
           "name": "label",
           "type": "string"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_student",
+          "type": "address"
+        }
+      ],
+      "name": "getStudentRevaluations",
+      "outputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "",
+          "type": "uint256[]"
         }
       ],
       "stateMutability": "view",
@@ -1273,6 +2029,62 @@
           "type": "string[]"
         }
       ],
+      "name": "registerExaminer",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address[]",
+          "name": "_wallets",
+          "type": "address[]"
+        },
+        {
+          "internalType": "string[]",
+          "name": "_ids",
+          "type": "string[]"
+        },
+        {
+          "internalType": "string[]",
+          "name": "_names",
+          "type": "string[]"
+        },
+        {
+          "internalType": "string[][]",
+          "name": "_classes",
+          "type": "string[][]"
+        }
+      ],
+      "name": "registerExaminerBatch",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "_wallet",
+          "type": "address"
+        },
+        {
+          "internalType": "string",
+          "name": "_id",
+          "type": "string"
+        },
+        {
+          "internalType": "string",
+          "name": "_name",
+          "type": "string"
+        },
+        {
+          "internalType": "string[]",
+          "name": "_classes",
+          "type": "string[]"
+        }
+      ],
       "name": "registerFaculty",
       "outputs": [],
       "stateMutability": "nonpayable",
@@ -1384,6 +2196,24 @@
       "inputs": [
         {
           "internalType": "address",
+          "name": "_examiner",
+          "type": "address"
+        },
+        {
+          "internalType": "string",
+          "name": "_classCode",
+          "type": "string"
+        }
+      ],
+      "name": "removeClassFromExaminer",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
           "name": "_faculty",
           "type": "address"
         },
@@ -1439,6 +2269,114 @@
     {
       "inputs": [
         {
+          "internalType": "string",
+          "name": "_examId",
+          "type": "string"
+        },
+        {
+          "internalType": "uint8[]",
+          "name": "_subjectIndexes",
+          "type": "uint8[]"
+        },
+        {
+          "internalType": "string",
+          "name": "_reason",
+          "type": "string"
+        }
+      ],
+      "name": "requestRevaluation",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_id",
+          "type": "uint256"
+        },
+        {
+          "internalType": "string",
+          "name": "_note",
+          "type": "string"
+        }
+      ],
+      "name": "returnToFaculty",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "revaluationCount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "revaluationWindowDays",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_id",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "_accept",
+          "type": "bool"
+        },
+        {
+          "internalType": "address",
+          "name": "_faculty",
+          "type": "address"
+        },
+        {
+          "internalType": "string",
+          "name": "_note",
+          "type": "string"
+        }
+      ],
+      "name": "screenRevaluation",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_days",
+          "type": "uint256"
+        }
+      ],
+      "name": "setRevaluationWindow",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
           "internalType": "address",
           "name": "_wallet",
           "type": "address"
@@ -1471,6 +2409,34 @@
         }
       ],
       "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_id",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "_changeRecommended",
+          "type": "bool"
+        },
+        {
+          "internalType": "uint16[]",
+          "name": "_proposedMarks",
+          "type": "uint16[]"
+        },
+        {
+          "internalType": "string",
+          "name": "_remarks",
+          "type": "string"
+        }
+      ],
+      "name": "submitFacultyReview",
+      "outputs": [],
+      "stateMutability": "nonpayable",
       "type": "function"
     },
     {
@@ -1592,6 +2558,19 @@
         }
       ],
       "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_id",
+          "type": "uint256"
+        }
+      ],
+      "name": "withdrawRevaluation",
+      "outputs": [],
+      "stateMutability": "nonpayable",
       "type": "function"
     },
     {

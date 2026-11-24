@@ -1,0 +1,3 @@
+publicKey,id,name,role,class,email
+0x976EA74026E726554dB657fA54763abd0C3a0aa9,EXM001,Prof. Charles Babbage,EXAMINER,SE-COMP;TE-COMP,charles.babbage@example.com
+0x14dC79964da2C08b23698B3D3cc7Ca32193d9955,EXM002,Prof. Grace Hopper,EXAMINER,FE-COMP;SE-IT,grace.hopper@example.com
