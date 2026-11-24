@@ -165,6 +165,39 @@ export default function EnterResults() {
       const c = contract || (getWriteContract ? await getWriteContract() : null);
       if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
 
+      // Check if result already exists on-chain
+      const statusRes = await c.getResultStatus(selectedStudent, examId.trim());
+      const exists = Boolean(statusRes[0]);
+      const statusNum = Number(statusRes[1]);
+
+      if (statusNum === 1) {
+        throw new Error('This result has already been published. Any changes require a formal correction request.');
+      }
+
+      if (!exists) {
+        // Automatically save as draft first so faculty does not get ResultNotFound
+        const codes = subjects.map(s => s.code.trim().toUpperCase());
+        const marksArr = subjects.map(s => s.marks);
+        const maxMarksArr = subjects.map(s => s.maxMarks);
+
+        if (codes.length === 0) throw new Error('Provide at least one subject.');
+        for (let i = 0; i < codes.length; i++) {
+          if (!codes[i]) throw new Error(`Subject #${i + 1} code cannot be empty.`);
+          if (marksArr[i] > maxMarksArr[i]) {
+            throw new Error(`Marks for ${codes[i]} cannot exceed maximum marks.`);
+          }
+        }
+
+        const draftTx = await c.uploadResult(
+          selectedStudent,
+          examId.trim(),
+          codes,
+          marksArr,
+          maxMarksArr
+        );
+        await draftTx.wait();
+      }
+
       const tx = await c.publishResult(selectedStudent, examId.trim());
       const receipt = await tx.wait();
 
