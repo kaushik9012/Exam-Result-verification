@@ -130,7 +130,7 @@ export default function FacultyCorrections() {
 
   return (
     <div>
-      <h1 className="card__title" style={{ fontSize: '1.4rem', marginBottom: '1.5rem' }}>
+      <h1 className="page-title">
         Request Result Correction
       </h1>
 

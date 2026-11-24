@@ -112,8 +112,8 @@ export default function ExaminerAudit() {
   return (
     <div className="page-content">
       <div className="section-header">
-        <h2>Examiner Audit Trail</h2>
-        <p className="section-description">
+        <h1 className="page-title">Examiner Audit Trail</h1>
+        <p className="section-description" style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
           Immutable ledger trail of all revaluation screenings, returns, and finalizations executed by your examiner account.
         </p>
       </div>

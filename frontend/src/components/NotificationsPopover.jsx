@@ -103,85 +103,33 @@ export default function NotificationsPopover() {
     <div style={{ position: 'relative' }} ref={panelRef}>
       <button
         type="button"
-        className="btn btn--small"
+        className="topbar__btn topbar__btn--icon"
         onClick={() => {
           setOpen((prev) => !prev);
           if (!open) fetchNotifications();
         }}
-        style={{
-          background: 'rgba(255,255,255,0.15)',
-          color: '#fff',
-          border: '1px solid rgba(255,255,255,0.3)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '6px',
-          position: 'relative',
-        }}
+        aria-label="Notifications"
         title="Notifications"
       >
-        <Bell size={16} />
+        <Bell size={18} />
         {unreadCount > 0 && (
-          <span
-            style={{
-              position: 'absolute',
-              top: '-6px',
-              right: '-6px',
-              background: '#ef4444',
-              color: '#fff',
-              fontSize: '11px',
-              fontWeight: 700,
-              padding: '1px 6px',
-              borderRadius: '9999px',
-              lineHeight: 1.2,
-            }}
-          >
+          <span className="topbar__badge-dot">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '38px',
-            right: 0,
-            width: '340px',
-            background: '#ffffff',
-            borderRadius: '8px',
-            boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
-            border: '1px solid #e2e8f0',
-            zIndex: 1000,
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '12px 16px',
-              borderBottom: '1px solid #e2e8f0',
-              background: '#f8fafc',
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: '14px', color: '#0f172a' }}>
+        <div className="notif-dropdown">
+          <div className="notif-dropdown__header">
+            <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text)' }}>
               Notifications {unreadCount > 0 && `(${unreadCount})`}
             </div>
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={handleMarkAllRead}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#2563eb',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
+                className="notif-dropdown__mark-btn"
               >
                 <CheckCheck size={14} /> Mark all read
               </button>
@@ -190,7 +138,7 @@ export default function NotificationsPopover() {
 
           <div style={{ maxHeight: '360px', overflowY: 'auto' }}>
             {notifications.length === 0 ? (
-              <div style={{ padding: '24px 16px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>
+              <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
                 {loading ? 'Loading notifications...' : 'No notifications yet.'}
               </div>
             ) : (
@@ -200,34 +148,18 @@ export default function NotificationsPopover() {
                   <div
                     key={n.id}
                     onClick={() => isUnread && handleMarkAsRead(n.id)}
-                    style={{
-                      padding: '12px 16px',
-                      borderBottom: '1px solid #f1f5f9',
-                      background: isUnread ? '#f0fdf4' : '#ffffff',
-                      cursor: isUnread ? 'pointer' : 'default',
-                      transition: 'background 0.2s',
-                    }}
+                    className={`notif-item ${isUnread ? 'notif-item--unread' : ''}`}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <span style={{ fontSize: '13px', fontWeight: isUnread ? 600 : 500, color: '#1e293b' }}>
+                      <span style={{ fontSize: '13px', fontWeight: isUnread ? 600 : 500, color: 'var(--text)' }}>
                         {formatType(n.type)}
                       </span>
-                      {isUnread && (
-                        <span
-                          style={{
-                            width: '8px',
-                            height: '8px',
-                            borderRadius: '50%',
-                            background: '#16a34a',
-                            marginTop: '4px',
-                          }}
-                        />
-                      )}
+                      {isUnread && <span className="status-dot status-dot--positive" />}
                     </div>
-                    <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
                       Request #{n.requestId}
                     </div>
-                    <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
                       {formatDate(n.createdAt)}
                     </div>
                   </div>

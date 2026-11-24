@@ -51,7 +51,7 @@ export default function StudentHistory() {
 
   return (
     <div>
-      <h1 className="card__title" style={{ fontSize: '1.4rem', marginBottom: '1.5rem' }}>
+      <h1 className="page-title">
         Complete Result Version History & Audit
       </h1>
 

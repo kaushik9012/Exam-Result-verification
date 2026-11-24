@@ -6,7 +6,7 @@ export default function FacultyAudit() {
   const { account } = useWeb3();
   return (
     <div>
-      <h1 className="card__title" style={{ fontSize: '1.4rem', marginBottom: '1.5rem' }}>
+      <h1 className="page-title">
         Faculty Activity Audit Trail
       </h1>
       <AuditTrail

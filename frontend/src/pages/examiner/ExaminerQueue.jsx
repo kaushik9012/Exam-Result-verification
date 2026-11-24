@@ -101,8 +101,8 @@ export default function ExaminerQueue() {
   return (
     <div className="page-content">
       <div className="section-header">
-        <h2>Examiner Review Queues</h2>
-        <p className="section-description">
+        <h1 className="page-title">Examiner Review Queues</h1>
+        <p className="section-description" style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
           Process requests awaiting initial screening or review and finalize completed faculty assessments.
         </p>
       </div>
@@ -110,36 +110,18 @@ export default function ExaminerQueue() {
       <ErrorMessage message={error} />
 
       {/* Tab Switcher */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #e2e8f0', marginBottom: '24px' }}>
+      <div className="segmented-track">
         <button
           type="button"
           onClick={() => setTab('submitted')}
-          style={{
-            padding: '10px 20px',
-            border: 'none',
-            background: 'none',
-            borderBottom: activeTab === 'submitted' ? '2px solid #2563eb' : '2px solid transparent',
-            color: activeTab === 'submitted' ? '#2563eb' : '#64748b',
-            fontWeight: activeTab === 'submitted' ? 600 : 500,
-            cursor: 'pointer',
-            fontSize: '14px',
-          }}
+          className={`segmented-btn ${activeTab === 'submitted' ? 'segmented-btn--active' : ''}`}
         >
           Awaiting Screening ({submittedList.length})
         </button>
         <button
           type="button"
           onClick={() => setTab('reviewed')}
-          style={{
-            padding: '10px 20px',
-            border: 'none',
-            background: 'none',
-            borderBottom: activeTab === 'reviewed' ? '2px solid #2563eb' : '2px solid transparent',
-            color: activeTab === 'reviewed' ? '#2563eb' : '#64748b',
-            fontWeight: activeTab === 'reviewed' ? 600 : 500,
-            cursor: 'pointer',
-            fontSize: '14px',
-          }}
+          className={`segmented-btn ${activeTab === 'reviewed' ? 'segmented-btn--active' : ''}`}
         >
           Awaiting Finalization ({reviewedList.length})
         </button>

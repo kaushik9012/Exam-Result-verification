@@ -105,26 +105,35 @@ export default function VerifyPage() {
 
   return (
     <div className="verify-container">
-      <div className="card verify-card">
-        <h1 className="card__title" style={{ textAlign: 'center', fontSize: '1.4rem' }}>
-          Public Result Verification
-        </h1>
-        <p style={{ textAlign: 'center', color: 'var(--color-text-secondary)', marginBottom: '1.5rem', fontSize: '0.875rem' }}>
-          Verify the authenticity of any published examination result directly against the Ethereum blockchain without logging in.
-        </p>
+      <div className="verify-card">
+        <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
+          <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-muted)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            Exam Result Registry
+          </div>
+          <h1 className="card__title" style={{ textAlign: 'center', fontSize: '1.35rem', marginBottom: '0.5rem' }}>
+            Public Result Verification
+          </h1>
+          <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+            Verify the authenticity of any published examination result directly against the Ethereum blockchain without logging in.
+          </p>
+        </div>
 
         <ErrorMessage error={error} />
 
-        <div className="tabs">
+        <div className="segmented-track" style={{ marginBottom: '1.5rem', width: '100%', display: 'flex' }}>
           <button
-            className={`tab ${tab === 'hash' ? 'tab--active' : ''}`}
+            type="button"
+            className={`segmented-btn ${tab === 'hash' ? 'segmented-btn--active' : ''}`}
             onClick={() => setTab('hash')}
+            style={{ flex: 1 }}
           >
             Verify with Result Hash
           </button>
           <button
-            className={`tab ${tab === 'slip' ? 'tab--active' : ''}`}
+            type="button"
+            className={`segmented-btn ${tab === 'slip' ? 'segmented-btn--active' : ''}`}
             onClick={() => setTab('slip')}
+            style={{ flex: 1 }}
           >
             Verify with Result Slip Data
           </button>

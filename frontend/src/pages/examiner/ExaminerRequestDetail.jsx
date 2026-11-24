@@ -362,7 +362,7 @@ export default function ExaminerRequestDetail() {
 
       <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <h2>Revaluation Request #{reqData.id}</h2>
+          <h1 className="page-title" style={{ margin: 0, marginBottom: '6px' }}>Revaluation Request #{reqData.id}</h1>
           <p className="section-description">
             Class: <strong>{classInfo.label || 'N/A'}</strong> | Student Roll No: <strong>{studentInfo?.id || shortenAddress(reqData.student)}</strong> ({studentInfo?.name || 'Student'})
           </p>

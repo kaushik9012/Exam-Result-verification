@@ -75,7 +75,7 @@ export default function AdminDashboard() {
 
   return (
     <div>
-      <h1 className="card__title" style={{ fontSize: '1.4rem', marginBottom: '1.5rem' }}>
+      <h1 className="page-title--overview">
         System Administration Overview
       </h1>
 

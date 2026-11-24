@@ -246,8 +246,8 @@ export default function StudentRevaluation() {
   return (
     <div className="page-content">
       <div className="section-header">
-        <h2>Exam Result Revaluation</h2>
-        <p className="section-description">
+        <h1 className="page-title">Exam Result Revaluation</h1>
+        <p className="section-description" style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
           Submit and track subject revaluation requests for published examination results within the authorized window.
         </p>
       </div>

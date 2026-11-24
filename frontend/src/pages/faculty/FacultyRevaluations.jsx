@@ -211,8 +211,8 @@ export default function FacultyRevaluations() {
   return (
     <div className="page-content">
       <div className="section-header">
-        <h2>Revaluation Reviews</h2>
-        <p className="section-description">
+        <h1 className="page-title">Revaluation Reviews</h1>
+        <p className="section-description" style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
           Review examination answer scripts assigned to you for revaluation. Propose mark revisions or confirm existing marks with formal remarks.
         </p>
       </div>

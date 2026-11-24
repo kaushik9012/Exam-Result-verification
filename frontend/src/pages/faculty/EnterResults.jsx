@@ -286,7 +286,7 @@ export default function EnterResults() {
 
   return (
     <div>
-      <h1 className="card__title" style={{ fontSize: '1.4rem', marginBottom: '1.5rem' }}>
+      <h1 className="page-title">
         Enter & Publish Examination Results
       </h1>
 

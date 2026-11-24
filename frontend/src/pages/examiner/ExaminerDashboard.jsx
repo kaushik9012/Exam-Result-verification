@@ -100,8 +100,8 @@ export default function ExaminerDashboard() {
   return (
     <div className="page-content">
       <div className="section-header">
-        <h2>Examiner Overview</h2>
-        <p className="section-description">
+        <h1 className="page-title--overview">Examiner Overview</h1>
+        <p className="section-description" style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
           Monitor revaluation queues, screen student submissions, and finalize faculty evaluations with full audit accountability.
         </p>
       </div>

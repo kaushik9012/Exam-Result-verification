@@ -301,7 +301,7 @@ export default function RegisterExaminers() {
   return (
     <div className="page-content">
       <div className="section-header">
-        <h2>Register Examiners</h2>
+        <h1 className="page-title">Register Examiners</h1>
         <p className="section-description">
           Add examiners manually or bulk upload via CSV. Examiners are assigned to student classes to screen and finalize revaluations.
         </p>

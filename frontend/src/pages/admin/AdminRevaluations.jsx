@@ -171,8 +171,8 @@ export default function AdminRevaluations() {
   return (
     <div className="page-content">
       <div className="section-header">
-        <h2>Revaluation Management</h2>
-        <p className="section-description">
+        <h1 className="page-title">Revaluation Management</h1>
+        <p className="section-description" style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
           Review all student revaluation requests and configure the institution-wide revaluation window.
           The administrator view is strictly read-only for individual requests to maintain academic integrity.
         </p>
@@ -183,18 +183,18 @@ export default function AdminRevaluations() {
       <TxPanel txState={txState} />
 
       {/* Summary Cards */}
-      <div className="grid grid--3" style={{ marginBottom: '24px' }}>
-        <div className="card stat-card">
-          <div className="stat-card__value">{totalCount}</div>
+      <div className="stats-grid">
+        <div className="stat-card">
           <div className="stat-card__label">Total Revaluation Requests</div>
+          <div className="stat-card__value">{totalCount}</div>
         </div>
-        <div className="card stat-card">
-          <div className="stat-card__value" style={{ color: '#d97706' }}>{openCount}</div>
+        <div className="stat-card">
           <div className="stat-card__label">Open Requests in Pipeline</div>
+          <div className="stat-card__value" style={{ color: 'var(--warning)' }}>{openCount}</div>
         </div>
-        <div className="card stat-card">
-          <div className="stat-card__value" style={{ color: '#2563eb' }}>{windowDays} Days</div>
+        <div className="stat-card">
           <div className="stat-card__label">Current Request Window</div>
+          <div className="stat-card__value" style={{ color: 'var(--primary)' }}>{windowDays} Days</div>
         </div>
       </div>
 

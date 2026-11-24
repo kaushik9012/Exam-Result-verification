@@ -84,3 +84,28 @@ export function Loading() {
 export function EmptyState({ message }) {
   return <div className="empty-state">{message}</div>;
 }
+
+export function StatusPill({ status }) {
+  if (!status) return null;
+  const s = String(status).trim();
+  let tone = 'neutral';
+
+  const positive = ['Published', 'Approved', 'Active', 'Valid', 'Sent', 'Activated', 'Confirmed', 'Pass'];
+  const inProgress = ['Draft', 'Pending', 'Submitted', 'WithFaculty', 'FacultyReviewed', 'ReturnedToFaculty', 'Not activated'];
+  const negative = ['Rejected', 'Failed', 'Not valid', 'Fail', 'Inactive'];
+
+  if (positive.some(p => p.toLowerCase() === s.toLowerCase())) {
+    tone = 'positive';
+  } else if (inProgress.some(p => p.toLowerCase() === s.toLowerCase())) {
+    tone = 'progress';
+  } else if (negative.some(p => p.toLowerCase() === s.toLowerCase())) {
+    tone = 'negative';
+  }
+
+  return (
+    <span className={`status-pill status-pill--${tone}`}>
+      <span className={`status-dot status-dot--${tone}`} />
+      <span>{status}</span>
+    </span>
+  );
+}
