@@ -5,7 +5,7 @@ import { TxPanel, ErrorMessage, SuccessMessage, Loading, EmptyState } from '../.
 import { Plus, Trash2 } from 'lucide-react';
 
 export default function FacultyCorrections() {
-  const { contract, getReadContract, account } = useWeb3();
+  const { contract, getReadContract, getWriteContract, account } = useWeb3();
 
   const [rollNo, setRollNo] = useState('');
   const [examId, setExamId] = useState('');
@@ -91,13 +91,14 @@ export default function FacultyCorrections() {
     setIsSubmitting(true);
 
     try {
-      if (!contract) throw new Error('Contract not connected');
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
 
       const codes = subjects.map(s => s.code.trim());
       const marksArr = subjects.map(s => s.marks);
       const maxMarksArr = subjects.map(s => s.maxMarks);
 
-      const tx = await contract.requestCorrection(
+      const tx = await c.requestCorrection(
         rollNo.trim(),
         examId.trim(),
         codes,

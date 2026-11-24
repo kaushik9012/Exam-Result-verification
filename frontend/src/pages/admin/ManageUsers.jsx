@@ -5,7 +5,7 @@ import { mapContractError } from '../../utils/crypto';
 import { TxPanel, ErrorMessage, SuccessMessage, Loading, EmptyState } from '../../components/shared';
 
 export default function ManageUsers() {
-  const { contract, getReadContract } = useWeb3();
+  const { contract, getReadContract, getWriteContract } = useWeb3();
   const { authFetch } = useAuth();
 
   const [users, setUsers] = useState([]);
@@ -90,8 +90,9 @@ export default function ManageUsers() {
     setTxState({ status: 'pending' });
 
     try {
-      if (!contract) throw new Error('Contract not connected');
-      const tx = await contract.setUserActive(user.wallet, !user.active);
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
+      const tx = await c.setUserActive(user.wallet, !user.active);
       const receipt = await tx.wait();
       setTxState({
         status: 'confirmed',
@@ -115,8 +116,9 @@ export default function ManageUsers() {
     setTxState({ status: 'pending' });
 
     try {
-      if (!contract) throw new Error('Contract not connected');
-      const tx = await contract.assignClassToFaculty(selectedUser.wallet, newClassInput.trim().toUpperCase());
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
+      const tx = await c.assignClassToFaculty(selectedUser.wallet, newClassInput.trim().toUpperCase());
       const receipt = await tx.wait();
       setTxState({
         status: 'confirmed',
@@ -141,8 +143,9 @@ export default function ManageUsers() {
     setTxState({ status: 'pending' });
 
     try {
-      if (!contract) throw new Error('Contract not connected');
-      const tx = await contract.removeClassFromFaculty(selectedUser.wallet, classCode);
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
+      const tx = await c.removeClassFromFaculty(selectedUser.wallet, classCode);
       const receipt = await tx.wait();
       setTxState({
         status: 'confirmed',

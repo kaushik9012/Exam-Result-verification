@@ -6,7 +6,7 @@ import Papa from 'papaparse';
 import { Download, Plus, Trash2 } from 'lucide-react';
 
 export default function EnterResults() {
-  const { contract, getReadContract, account } = useWeb3();
+  const { contract, getReadContract, getWriteContract, account } = useWeb3();
 
   const [classes, setClasses] = useState([]);
   const [studentsInClass, setStudentsInClass] = useState([]);
@@ -118,13 +118,14 @@ export default function EnterResults() {
     setIsSubmitting(true);
 
     try {
-      if (!contract) throw new Error('Contract not connected');
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
 
       const codes = subjects.map(s => s.code.trim());
       const marksArr = subjects.map(s => s.marks);
       const maxMarksArr = subjects.map(s => s.maxMarks);
 
-      const tx = await contract.uploadResult(
+      const tx = await c.uploadResult(
         selectedStudent,
         examId.trim(),
         codes,
@@ -161,9 +162,10 @@ export default function EnterResults() {
     setIsSubmitting(true);
 
     try {
-      if (!contract) throw new Error('Contract not connected');
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
 
-      const tx = await contract.publishResult(selectedStudent, examId.trim());
+      const tx = await c.publishResult(selectedStudent, examId.trim());
       const receipt = await tx.wait();
 
       setTxState({

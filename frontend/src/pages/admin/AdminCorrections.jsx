@@ -4,7 +4,7 @@ import { mapContractError } from '../../utils/crypto';
 import { TxPanel, ErrorMessage, SuccessMessage, Loading, EmptyState } from '../../components/shared';
 
 export default function AdminCorrections() {
-  const { contract, getReadContract } = useWeb3();
+  const { contract, getReadContract, getWriteContract } = useWeb3();
   const [corrections, setCorrections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedReq, setSelectedReq] = useState(null);
@@ -71,8 +71,9 @@ export default function AdminCorrections() {
     setIsSubmitting(true);
 
     try {
-      if (!contract) throw new Error('Contract not connected');
-      const tx = await contract.approveCorrection(id);
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
+      const tx = await c.approveCorrection(id);
       const receipt = await tx.wait();
       setTxState({
         status: 'confirmed',
@@ -104,8 +105,9 @@ export default function AdminCorrections() {
     setIsSubmitting(true);
 
     try {
-      if (!contract) throw new Error('Contract not connected');
-      const tx = await contract.rejectCorrection(id, adminNote.trim());
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
+      const tx = await c.rejectCorrection(id, adminNote.trim());
       const receipt = await tx.wait();
       setTxState({
         status: 'confirmed',

@@ -8,7 +8,7 @@ import { Download, Send, RotateCw } from 'lucide-react';
 import { ethers } from 'ethers';
 
 export default function RegisterFaculty() {
-  const { contract, getReadContract } = useWeb3();
+  const { contract, getReadContract, getWriteContract } = useWeb3();
   const { authFetch } = useAuth();
 
   const [wallet, setWallet] = useState('');
@@ -36,7 +36,8 @@ export default function RegisterFaculty() {
     setIsSubmitting(true);
 
     try {
-      if (!contract) throw new Error('Contract not connected');
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
 
       const classList = classes
         .split(';')
@@ -246,7 +247,8 @@ export default function RegisterFaculty() {
     setIsSubmitting(true);
 
     try {
-      if (!contract) throw new Error('Contract not connected');
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
 
       const batchSize = 25;
       const allDispatched = [];

@@ -14,6 +14,25 @@ export function Web3Provider({ children }) {
   const [contract, setContract] = useState(null);
   const [wrongNetwork, setWrongNetwork] = useState(false);
 
+  const initFromSigner = useCallback(async (walletSigner, browserProvider) => {
+    const network = await browserProvider.getNetwork();
+    const currentChainId = Number(network.chainId);
+    const address = await walletSigner.getAddress();
+
+    setProvider(browserProvider);
+    setSigner(walletSigner);
+    setAccount(address);
+    setChainId(currentChainId);
+    setWrongNetwork(currentChainId !== EXPECTED_CHAIN_ID);
+
+    if (currentChainId === EXPECTED_CHAIN_ID && contractConfig?.address) {
+      const c = new ethers.Contract(contractConfig.address, contractConfig.abi, walletSigner);
+      setContract(c);
+      return c;
+    }
+    return null;
+  }, []);
+
   const connectWallet = useCallback(async () => {
     if (!window.ethereum) {
       throw new Error('MetaMask is not installed');
@@ -22,22 +41,48 @@ export function Web3Provider({ children }) {
     const browserProvider = new ethers.BrowserProvider(window.ethereum);
     const accounts = await browserProvider.send('eth_requestAccounts', []);
     const walletSigner = await browserProvider.getSigner();
-    const network = await browserProvider.getNetwork();
-    const currentChainId = Number(network.chainId);
-
-    setProvider(browserProvider);
-    setSigner(walletSigner);
-    setAccount(accounts[0]);
-    setChainId(currentChainId);
-    setWrongNetwork(currentChainId !== EXPECTED_CHAIN_ID);
-
-    if (currentChainId === EXPECTED_CHAIN_ID && contractConfig?.address) {
-      const c = new ethers.Contract(contractConfig.address, contractConfig.abi, walletSigner);
-      setContract(c);
-    }
+    await initFromSigner(walletSigner, browserProvider);
 
     return accounts[0];
-  }, []);
+  }, [initFromSigner]);
+
+  const getWriteContract = useCallback(async () => {
+    if (contract) return contract;
+    if (!window.ethereum) throw new Error('MetaMask is not installed');
+
+    const browserProvider = new ethers.BrowserProvider(window.ethereum);
+    const walletSigner = await browserProvider.getSigner();
+    const c = await initFromSigner(walletSigner, browserProvider);
+    if (!c) {
+      throw new Error(`Please switch MetaMask to the expected network (Chain ID: ${EXPECTED_CHAIN_ID}).`);
+    }
+    return c;
+  }, [contract, initFromSigner]);
+
+  // Auto-connect on mount if MetaMask already has an authorized account
+  useEffect(() => {
+    if (!window.ethereum) return;
+
+    let isMounted = true;
+    const checkConnection = async () => {
+      try {
+        const browserProvider = new ethers.BrowserProvider(window.ethereum);
+        const accounts = await browserProvider.send('eth_accounts', []);
+        if (accounts && accounts.length > 0 && isMounted) {
+          const walletSigner = await browserProvider.getSigner();
+          await initFromSigner(walletSigner, browserProvider);
+        }
+      } catch (err) {
+        console.warn('Initial connection check:', err);
+      }
+    };
+
+    checkConnection();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [initFromSigner]);
 
   const switchNetwork = useCallback(async () => {
     if (!window.ethereum) return;
@@ -62,7 +107,14 @@ export function Web3Provider({ children }) {
   }, []);
 
   const signMessage = useCallback(async (message) => {
-    if (!signer) throw new Error('Wallet not connected');
+    if (!signer) {
+      if (window.ethereum) {
+        const browserProvider = new ethers.BrowserProvider(window.ethereum);
+        const walletSigner = await browserProvider.getSigner();
+        return await walletSigner.signMessage(message);
+      }
+      throw new Error('Wallet not connected');
+    }
     return await signer.signMessage(message);
   }, [signer]);
 
@@ -101,7 +153,7 @@ export function Web3Provider({ children }) {
   return (
     <Web3Context.Provider value={{
       provider, signer, account, chainId, contract,
-      wrongNetwork, connectWallet, switchNetwork, signMessage,
+      wrongNetwork, connectWallet, getWriteContract, switchNetwork, signMessage,
       getReadContract, expectedChainId: EXPECTED_CHAIN_ID,
     }}>
       {children}
