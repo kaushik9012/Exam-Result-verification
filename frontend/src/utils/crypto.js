@@ -188,7 +188,14 @@ export function mapContractError(error) {
   if (message.includes('user rejected') || message.includes('ACTION_REJECTED')) {
     return 'Transaction was rejected in MetaMask.';
   }
-  if (message.toLowerCase().includes('nonce too high') || message.toLowerCase().includes('nonce too low') || message.includes('NONCE_EXPIRED')) {
+  if (
+    message.toLowerCase().includes('nonce too high') ||
+    message.toLowerCase().includes('nonce too low') ||
+    message.includes('NONCE_EXPIRED') ||
+    message.toLowerCase().includes('replacement transaction underpriced') ||
+    message.toLowerCase().includes('replacement fee too low') ||
+    message.toLowerCase().includes('nonce has already been used')
+  ) {
     return 'MetaMask transaction nonce is out of sync with the local blockchain. In MetaMask: click your account menu or gear icon > Settings > Advanced > Clear activity tab data (or Reset account), then try again.';
   }
 

@@ -390,7 +390,8 @@ a:hover {
   color: var(--text);
 }
 
-.form-input, .form-select, .form-textarea, select.form-input {
+.form-input, .form-select, .form-textarea, select.form-input,
+input[type="text"], input[type="email"], input[type="password"], input[type="number"], select, textarea {
   height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border);
@@ -401,25 +402,82 @@ a:hover {
   background-color: var(--card-bg);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   width: 100%;
+  box-sizing: border-box;
 }
 
-.form-textarea {
+.form-textarea, textarea {
   height: auto;
   min-height: 88px;
   padding: 10px 14px;
   resize: vertical;
 }
 
-.form-input:focus, .form-select:focus, .form-textarea:focus {
+.form-input:focus, .form-select:focus, .form-textarea:focus,
+input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 2px var(--primary-tint);
 }
 
-.form-input:disabled, .form-select:disabled, .form-textarea:disabled {
+.form-input:disabled, .form-select:disabled, .form-textarea:disabled,
+input:disabled, select:disabled, textarea:disabled {
   background-color: #F7F7F8;
   cursor: not-allowed;
   opacity: 0.7;
+}
+
+/* Dedicated File Input Styling */
+input[type="file"],
+input[type="file"].form-input {
+  height: auto;
+  min-height: 46px;
+  padding: 6px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-control);
+  background-color: #FAFAFB;
+  font-family: var(--font-family);
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+input[type="file"]:hover,
+input[type="file"].form-input:hover {
+  background-color: #F4F4F6;
+  border-color: var(--primary-soft);
+}
+
+input[type="file"]:focus,
+input[type="file"].form-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  border-style: solid;
+  box-shadow: 0 0 0 2px var(--primary-tint);
+}
+
+input[type="file"]::file-selector-button {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-family);
+  font-size: 13px;
+  font-weight: 500;
+  background-color: #F1F1F3;
+  color: var(--text);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  margin-right: 14px;
+  transition: all var(--transition-fast);
+}
+
+input[type="file"]::file-selector-button:hover {
+  background-color: #E5E5E8;
+  color: var(--text);
 }
 
 /* Tables (Reference Payment History Style) */

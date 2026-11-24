@@ -26,14 +26,7 @@ export function TxPanel({ tx }) {
   }
 
   if (tx.status === 'error') {
-    return (
-      <div className="tx-panel tx-panel--error">
-        <div className="tx-panel__row">
-          <span className="tx-panel__label">Error</span>
-          <span>{tx.message}</span>
-        </div>
-      </div>
-    );
+    return null;
   }
 
   return (

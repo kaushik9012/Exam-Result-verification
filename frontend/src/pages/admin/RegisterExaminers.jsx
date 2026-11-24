@@ -322,6 +322,7 @@ export default function RegisterExaminers() {
               <label>MetaMask Wallet Address *</label>
               <input
                 type="text"
+                className="form-input"
                 placeholder="0x..."
                 value={wallet}
                 onChange={(e) => setWallet(e.target.value)}
@@ -334,6 +335,7 @@ export default function RegisterExaminers() {
               <label>Examiner ID *</label>
               <input
                 type="text"
+                className="form-input"
                 placeholder="EXM001"
                 value={id}
                 onChange={(e) => setId(e.target.value)}
@@ -346,6 +348,7 @@ export default function RegisterExaminers() {
               <label>Full Name *</label>
               <input
                 type="text"
+                className="form-input"
                 placeholder="Prof. Charles Babbage"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -358,6 +361,7 @@ export default function RegisterExaminers() {
               <label>Assigned Classes (semicolon-separated) *</label>
               <input
                 type="text"
+                className="form-input"
                 placeholder="SE-COMP; TE-COMP"
                 value={classes}
                 onChange={(e) => setClasses(e.target.value)}
@@ -370,6 +374,7 @@ export default function RegisterExaminers() {
               <label>Email Address (Stored off-chain) *</label>
               <input
                 type="email"
+                className="form-input"
                 placeholder="examiner@institution.edu"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -399,16 +404,17 @@ export default function RegisterExaminers() {
           </div>
 
           <div style={{ marginTop: '16px' }}>
-            <label className="file-upload-label">
+            <div className="form-group">
+              <label>Select CSV File</label>
               <input
                 type="file"
                 accept=".csv"
+                className="form-input"
                 onChange={handleCsvUpload}
                 disabled={isSubmitting}
-                style={{ marginBottom: '12px', display: 'block' }}
               />
-            </label>
-            <p style={{ fontSize: '12px', color: '#64748b' }}>
+            </div>
+            <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
               Required columns: <code>publicKey, id, name, role, class, email</code>. Max 25 per transaction.
             </p>
           </div>

@@ -115,7 +115,7 @@ export default function RegisterFaculty() {
     } catch (err) {
       const msg = mapContractError(err);
       setError(msg);
-      setTxState({ status: 'error', message: msg });
+      setTxState(null);
     } finally {
       setIsSubmitting(false);
     }
@@ -318,7 +318,7 @@ export default function RegisterFaculty() {
     } catch (err) {
       const msg = mapContractError(err);
       setError(msg);
-      setTxState({ status: 'error', message: msg });
+      setTxState(null);
     } finally {
       setIsSubmitting(false);
     }
