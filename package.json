@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Tamper-Proof Online Examination Result Management System using Ethereum Smart Contracts",
   "scripts": {
-    "chain": "npx hardhat node",
+    "chain": "node scripts/start-node.js",
     "compile": "npx hardhat compile",
     "test": "npx hardhat test",
     "coverage": "npx hardhat coverage",

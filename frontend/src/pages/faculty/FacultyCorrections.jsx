@@ -11,13 +11,12 @@ export default function FacultyCorrections() {
   const [examId, setExamId] = useState('');
   const [reason, setReason] = useState('');
   const [subjects, setSubjects] = useState([
-    { code: 'DSA', marks: 85, maxMarks: 100 },
-    { code: 'OS', marks: 74, maxMarks: 100 },
-    { code: 'DBMS', marks: 88, maxMarks: 100 },
-    { code: 'DM', marks: 91, maxMarks: 100 },
+    { code: '', marks: '', maxMarks: 100 },
   ]);
 
   const [myCorrections, setMyCorrections] = useState([]);
+  const [currentOutcome, setCurrentOutcome] = useState(null);
+  const [passPercent, setPassPercent] = useState(40);
   const [txState, setTxState] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -61,6 +60,27 @@ export default function FacultyCorrections() {
   useEffect(() => {
     fetchMyCorrections();
   }, [contract, getReadContract, account]);
+
+  useEffect(() => {
+    async function checkCurrentOutcome() {
+      if (!rollNo.trim() || !examId.trim()) {
+        setCurrentOutcome(null);
+        return;
+      }
+      try {
+        const c = contract || getReadContract();
+        if (!c) return;
+        const res = await c.getResult(rollNo.trim(), examId.trim());
+        const rv = res[0];
+        setPassPercent(Number(rv.passPercent));
+        const out = await c.getOutcome(rollNo.trim(), examId.trim(), Number(rv.version));
+        setCurrentOutcome(Boolean(out[0]));
+      } catch {
+        setCurrentOutcome(null);
+      }
+    }
+    checkCurrentOutcome();
+  }, [rollNo, examId, contract, getReadContract]);
 
   const addSubjectRow = () => {
     if (subjects.length >= 12) return;
@@ -186,6 +206,25 @@ export default function FacultyCorrections() {
             />
           </div>
 
+          <div style={{ display: 'flex', gap: '2rem', padding: '0.85rem 1rem', background: '#FAFAFB', borderRadius: 'var(--radius-control)', margin: '1rem 0' }}>
+            <div>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginRight: '0.5rem' }}>Current Outcome:</span>
+              {currentOutcome !== null ? (
+                <span className={`badge ${currentOutcome ? 'badge--success' : 'badge--error'}`}>
+                  {currentOutcome ? 'Pass' : 'Fail'}
+                </span>
+              ) : (
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>-</span>
+              )}
+            </div>
+            <div>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginRight: '0.5rem' }}>Proposed Outcome:</span>
+              <span className={`badge ${subjects.length > 0 && subjects.every(s => s.marks > 0 && (s.marks * 100 >= s.maxMarks * passPercent)) ? 'badge--success' : 'badge--error'}`}>
+                {subjects.length > 0 && subjects.every(s => s.marks > 0 && (s.marks * 100 >= s.maxMarks * passPercent)) ? 'Pass' : 'Fail'}
+              </span>
+            </div>
+          </div>
+
           <h3 style={{ fontSize: '1rem', marginTop: '1rem', marginBottom: '0.5rem' }}>Corrected Marks</h3>
           <div className="table-container" style={{ marginBottom: '1rem' }}>
             <table>
@@ -194,56 +233,65 @@ export default function FacultyCorrections() {
                   <th>Subject Code</th>
                   <th>New Marks</th>
                   <th>Max Marks</th>
+                  <th>Proposed Result</th>
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {subjects.map((s, idx) => (
-                  <tr key={idx}>
-                    <td>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={s.code}
-                        onChange={e => updateSubject(idx, 'code', e.target.value)}
-                        placeholder="e.g. DSA"
-                        disabled={isSubmitting}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        className="form-input"
-                        value={s.marks}
-                        onChange={e => updateSubject(idx, 'marks', e.target.value)}
-                        min="0"
-                        max="1000"
-                        disabled={isSubmitting}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        className="form-input"
-                        value={s.maxMarks}
-                        onChange={e => updateSubject(idx, 'maxMarks', e.target.value)}
-                        min="1"
-                        max="1000"
-                        disabled={isSubmitting}
-                      />
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn--danger btn--small"
-                        onClick={() => removeSubjectRow(idx)}
-                        disabled={isSubmitting}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {subjects.map((s, idx) => {
+                  const isPassed = s.marks > 0 && (s.marks * 100 >= s.maxMarks * passPercent);
+                  return (
+                    <tr key={idx}>
+                      <td>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={s.code}
+                          onChange={e => updateSubject(idx, 'code', e.target.value)}
+                          placeholder="e.g. DSA"
+                          disabled={isSubmitting}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          className="form-input"
+                          value={s.marks}
+                          onChange={e => updateSubject(idx, 'marks', e.target.value)}
+                          min="0"
+                          max="1000"
+                          disabled={isSubmitting}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          className="form-input"
+                          value={s.maxMarks}
+                          onChange={e => updateSubject(idx, 'maxMarks', e.target.value)}
+                          min="1"
+                          max="1000"
+                          disabled={isSubmitting}
+                        />
+                      </td>
+                      <td>
+                        <span className={`badge ${isPassed ? 'badge--success' : 'badge--error'}`}>
+                          {isPassed ? 'Pass' : 'Fail'}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn--danger btn--small"
+                          onClick={() => removeSubjectRow(idx)}
+                          disabled={isSubmitting}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -50,8 +50,8 @@ async function sendActivationEmail({ email, name, id, token, wallet }) {
   const appUrl = (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '');
   const activationLink = `${appUrl}/activate#token=${token}`;
 
-  const subject = 'Activate your Examination Result Portal account';
-  const body = `Hello ${name}. You have been registered on the Examination Result Portal. Your login ID: ${id}. To activate your account, open this link within 48 hours: ${activationLink}. You will need the MetaMask wallet ${shortWallet} that was registered for you. You will be asked to sign a message and set your own password. If you did not expect this email, ignore it.`;
+  const subject = 'Activate your Examledger account';
+  const body = `Hello ${name}. You have been registered on Examledger. Your login ID: ${id}. To activate your account, open this link within 48 hours: ${activationLink}. You will need the MetaMask wallet ${shortWallet} that was registered for you. You will be asked to sign a message and set your own password. If you did not expect this email, ignore it.`;
 
   const from = process.env.MAIL_FROM || 'no-reply@institution.edu';
 
@@ -80,7 +80,7 @@ async function sendRevaluationNotificationEmail({ email, name, requestId, status
   const portalLink = `${appUrl}/login`;
 
   const subject = `Revaluation Request #${requestId} Status Update`;
-  const body = `Hello ${name || 'User'}.\n\nRevaluation Request #${requestId}\nStatus: ${status}\n\n${message}\n\nPlease log in to the portal to view details: ${portalLink}\n\nThis is an automated notification. Do not reply to this email.`;
+  const body = `Hello ${name || 'User'}.\n\nRevaluation Request #${requestId}\nStatus: ${status}\n\n${message}\n\nPlease log in to Examledger to view details: ${portalLink}\n\nThis is an automated notification. Do not reply to this email.`;
 
   const from = process.env.MAIL_FROM || 'no-reply@institution.edu';
 

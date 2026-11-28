@@ -13,9 +13,10 @@ export default function VerifyPage() {
   const [inputHash, setInputHash] = useState('');
 
   // Slip fields
-  const [subjectsText, setSubjectsText] = useState('DSA,OS,DBMS,DM');
-  const [marksText, setMarksText] = useState('82,74,88,91');
-  const [maxMarksText, setMaxMarksText] = useState('100,100,100,100');
+  const [subjectsText, setSubjectsText] = useState('');
+  const [marksText, setMarksText] = useState('');
+  const [maxMarksText, setMaxMarksText] = useState('');
+  const [passPercent, setPassPercent] = useState(40);
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -39,7 +40,7 @@ export default function VerifyPage() {
           throw new Error('Subjects, marks, and maxMarks count must match.');
         }
 
-        hashToVerify = computeResultHash(rollNo.trim(), examId.trim(), subjects, marks, maxMarks);
+        hashToVerify = computeResultHash(rollNo.trim(), examId.trim(), subjects, marks, maxMarks, passPercent);
       }
 
       if (!hashToVerify.startsWith('0x') || hashToVerify.length !== 66) {
@@ -84,6 +85,7 @@ export default function VerifyPage() {
           if (first.rollNo) setRollNo(first.rollNo);
           if (first.examId) setExamId(first.examId);
           if (first.resultHash) setInputHash(first.resultHash);
+          if (first.passPercent) setPassPercent(parseInt(first.passPercent, 10) || 40);
 
           const subjects = [];
           const marks = [];
@@ -108,7 +110,7 @@ export default function VerifyPage() {
       <div className="verify-card">
         <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
           <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-muted)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Exam Result Registry
+            Examledger
           </div>
           <h1 className="card__title" style={{ textAlign: 'center', fontSize: '1.35rem', marginBottom: '0.5rem' }}>
             Public Result Verification
@@ -212,6 +214,18 @@ export default function VerifyPage() {
                   value={maxMarksText}
                   onChange={(e) => setMaxMarksText(e.target.value)}
                   placeholder="100,100,100,100"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Pass Percentage</label>
+                <input
+                  type="number"
+                  className="form-input"
+                  value={passPercent}
+                  onChange={(e) => setPassPercent(parseInt(e.target.value, 10) || 40)}
+                  min="1"
+                  max="100"
                   required
                 />
               </div>

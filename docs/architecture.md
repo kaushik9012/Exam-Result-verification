@@ -105,6 +105,13 @@ The revaluation subsystem operates as an on-chain finite state machine governed 
 - Re-scanning or server restarts never trigger duplicate notifications or repeated emails.
 - Emails and in-portal notifications strictly transmit request ID, status, and portal links; they NEVER include marks, reasons, or private notes.
 
+### 4. Pass/Fail Result Governance and Cryptographic Fingerprints
+- **Mathematical Invariant**: Integer arithmetic only is utilized: a subject fails when `uint32(marks) * 100 < uint32(maxMarks) * uint32(passPercent)`. Zero marks fail unconditionally.
+- **Overall Result**: An examination result is `Fail` if any subject is failed; otherwise, `Pass`.
+- **Versioned Snapshots**: `passPercent` (default 40, range 1-100) is governed by the administrator (`setPassPercent`). It is snapshotted upon `publishResult`. Correction approvals and revaluation finalizations inherit the snapshot from their superseded version, guaranteeing retroactive consistency.
+- **Cryptographic Fingerprint**: The result hash includes the version snapshot: `resultHash = keccak256(abi.encode(rollNo, examId, subjects, marks, maxMarks, passPercent))`.
+- **Zero Public Leakage**: The public `verifyResult` endpoint returns only validity and metadata without disclosing outcome. On-chain events never emit Pass, Fail, or mark values. Outcome queries are governed by role-based access controls via `getOutcome`.
+
 ---
 
 ## Revaluation Workflow Sequence Diagram

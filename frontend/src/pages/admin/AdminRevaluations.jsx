@@ -35,6 +35,8 @@ export default function AdminRevaluations() {
 
   const [windowDays, setWindowDays] = useState(7);
   const [newWindow, setNewWindow] = useState(7);
+  const [passPercent, setPassPercent] = useState(40);
+  const [newPassPercent, setNewPassPercent] = useState(40);
   const [revaluations, setRevaluations] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [openCount, setOpenCount] = useState(0);
@@ -48,6 +50,7 @@ export default function AdminRevaluations() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isUpdatingWindow, setIsUpdatingWindow] = useState(false);
+  const [isUpdatingPassPercent, setIsUpdatingPassPercent] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -58,6 +61,12 @@ export default function AdminRevaluations() {
       const wDays = await readContract.revaluationWindowDays();
       setWindowDays(Number(wDays));
       setNewWindow(Number(wDays));
+
+      try {
+        const pPct = await readContract.passPercent();
+        setPassPercent(Number(pPct));
+        setNewPassPercent(Number(pPct));
+      } catch {}
 
       const countBn = await readContract.revaluationCount();
       const count = Number(countBn);
@@ -139,6 +148,42 @@ export default function AdminRevaluations() {
     }
   };
 
+  const handleUpdatePassPercent = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    setTxState({ status: 'pending' });
+    setIsUpdatingPassPercent(true);
+
+    try {
+      const pct = parseInt(newPassPercent, 10);
+      if (isNaN(pct) || pct < 1 || pct > 100) {
+        throw new Error('Pass percentage must be between 1 and 100.');
+      }
+
+      const c = contract || (getWriteContract ? await getWriteContract() : null);
+      if (!c) throw new Error('Contract not connected.');
+
+      const tx = await c.setPassPercent(pct);
+      const receipt = await tx.wait();
+
+      setTxState({
+        status: 'confirmed',
+        hash: receipt.hash,
+        blockNumber: receipt.blockNumber,
+        gasUsed: receipt.gasUsed,
+      });
+
+      setPassPercent(pct);
+      setSuccess(`Pass percentage updated to ${pct}% on-chain.`);
+    } catch (err) {
+      setTxState(null);
+      setError(mapContractError(err));
+    } finally {
+      setIsUpdatingPassPercent(false);
+    }
+  };
+
   const handleViewDetails = async (req) => {
     setSelectedReq(req);
     setReqHistory([]);
@@ -196,6 +241,10 @@ export default function AdminRevaluations() {
           <div className="stat-card__label">Current Request Window</div>
           <div className="stat-card__value" style={{ color: 'var(--primary)' }}>{windowDays} Days</div>
         </div>
+        <div className="stat-card">
+          <div className="stat-card__label">Pass Percentage</div>
+          <div className="stat-card__value" style={{ color: 'var(--primary)' }}>{passPercent}%</div>
+        </div>
       </div>
 
       {/* Window Setting */}
@@ -222,6 +271,33 @@ export default function AdminRevaluations() {
         </form>
         <p style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>
           Students can only request revaluation within this number of days after their result version is published.
+        </p>
+      </div>
+
+      {/* Pass Percentage Setting */}
+      <div className="card" style={{ marginBottom: '24px' }}>
+        <div className="card__header">
+          <h3>Pass Percentage Configuration</h3>
+        </div>
+        <form onSubmit={handleUpdatePassPercent} style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <div className="form-group" style={{ marginBottom: 0, minWidth: '220px' }}>
+            <label>Pass Percentage (1 to 100)</label>
+            <input
+              type="number"
+              min="1"
+              max="100"
+              value={newPassPercent}
+              onChange={(e) => setNewPassPercent(e.target.value)}
+              required
+              disabled={isUpdatingPassPercent}
+            />
+          </div>
+          <button type="submit" className="btn btn--primary" disabled={isUpdatingPassPercent}>
+            {isUpdatingPassPercent ? 'Updating...' : 'Save Pass Percentage'}
+          </button>
+        </form>
+        <p style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>
+          Applies to results published after the change.
         </p>
       </div>
 

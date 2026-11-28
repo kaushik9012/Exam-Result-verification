@@ -157,6 +157,11 @@
     },
     {
       "inputs": [],
+      "name": "InvalidPassPercent",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "InvalidReasonLength",
       "type": "error"
     },
@@ -519,6 +524,25 @@
         }
       ],
       "name": "CorrectionRequested",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "oldValue",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "newValue",
+          "type": "uint8"
+        }
+      ],
+      "name": "PassPercentChanged",
       "type": "event"
     },
     {
@@ -1470,6 +1494,45 @@
           "internalType": "string",
           "name": "_examId",
           "type": "string"
+        },
+        {
+          "internalType": "uint32",
+          "name": "_version",
+          "type": "uint32"
+        }
+      ],
+      "name": "getOutcome",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "passed",
+          "type": "bool"
+        },
+        {
+          "internalType": "uint8",
+          "name": "failedCount",
+          "type": "uint8"
+        },
+        {
+          "internalType": "uint8[]",
+          "name": "failedSubjectIndexes",
+          "type": "uint8[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "_rollNo",
+          "type": "string"
+        },
+        {
+          "internalType": "string",
+          "name": "_examId",
+          "type": "string"
         }
       ],
       "name": "getResult",
@@ -1515,6 +1578,11 @@
               "internalType": "string",
               "name": "reason",
               "type": "string"
+            },
+            {
+              "internalType": "uint8",
+              "name": "passPercent",
+              "type": "uint8"
             }
           ],
           "internalType": "struct ExamResultRegistry.ResultVersion",
@@ -1890,6 +1958,11 @@
               "internalType": "string",
               "name": "reason",
               "type": "string"
+            },
+            {
+              "internalType": "uint8",
+              "name": "passPercent",
+              "type": "uint8"
             }
           ],
           "internalType": "struct ExamResultRegistry.ResultVersion",
@@ -1957,6 +2030,48 @@
           "internalType": "address",
           "name": "",
           "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint16",
+          "name": "marks",
+          "type": "uint16"
+        },
+        {
+          "internalType": "uint16",
+          "name": "maxMarks",
+          "type": "uint16"
+        },
+        {
+          "internalType": "uint8",
+          "name": "_passPercent",
+          "type": "uint8"
+        }
+      ],
+      "name": "isSubjectPassed",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "passPercent",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
         }
       ],
       "stateMutability": "view",
@@ -2357,6 +2472,19 @@
         }
       ],
       "name": "screenRevaluation",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint8",
+          "name": "_passPercent",
+          "type": "uint8"
+        }
+      ],
+      "name": "setPassPercent",
       "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"

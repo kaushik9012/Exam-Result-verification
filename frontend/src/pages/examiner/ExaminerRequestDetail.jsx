@@ -46,6 +46,7 @@ export default function ExaminerRequestDetail() {
   const [studentInfo, setStudentInfo] = useState(null);
   const [classInfo, setClassInfo] = useState({ hash: '', label: '' });
   const [marksData, setMarksData] = useState({ subjects: [], currentMarks: [], maxMarks: [], proposedMarks: [] });
+  const [passPercent, setPassPercent] = useState(40);
   const [history, setHistory] = useState([]);
   const [facultyList, setFacultyList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -104,6 +105,10 @@ export default function ExaminerRequestDetail() {
           maxMarks: m.maxMarks.map((x) => Number(x)),
           proposedMarks: m.proposedMarks.map((x) => Number(x)),
         });
+        try {
+          const pp = await readContract.passPercent();
+          setPassPercent(Number(pp));
+        } catch {}
       } catch {
         // Continue
       }
@@ -439,6 +444,23 @@ export default function ExaminerRequestDetail() {
           Architectural Notice: In accordance with least-privilege student privacy rules, underlying marks are accessed strictly in the context of this assigned revaluation request.
         </p>
 
+        {marksData.currentMarks.length > 0 && (
+          <div style={{ display: 'flex', gap: '20px', padding: '10px 14px', background: '#f8fafc', borderRadius: '6px', marginBottom: '16px', fontSize: '13px' }}>
+            <div>
+              <span style={{ color: '#64748b', marginRight: '6px' }}>Current Outcome:</span>
+              <span className={`badge ${marksData.currentMarks.every((m, i) => m > 0 && (m * 100 >= marksData.maxMarks[i] * passPercent)) ? 'badge--success' : 'badge--error'}`}>
+                {marksData.currentMarks.every((m, i) => m > 0 && (m * 100 >= marksData.maxMarks[i] * passPercent)) ? 'Pass' : 'Fail'}
+              </span>
+            </div>
+            <div>
+              <span style={{ color: '#64748b', marginRight: '6px' }}>Proposed Outcome:</span>
+              <span className={`badge ${marksData.currentMarks.map((m, i) => { const pIdx = reqData.subjectIndexes.indexOf(i); return pIdx >= 0 && marksData.proposedMarks.length > pIdx ? marksData.proposedMarks[pIdx] : m; }).every((m, i) => m > 0 && (m * 100 >= marksData.maxMarks[i] * passPercent)) ? 'badge--success' : 'badge--error'}`}>
+                {marksData.currentMarks.map((m, i) => { const pIdx = reqData.subjectIndexes.indexOf(i); return pIdx >= 0 && marksData.proposedMarks.length > pIdx ? marksData.proposedMarks[pIdx] : m; }).every((m, i) => m > 0 && (m * 100 >= marksData.maxMarks[i] * passPercent)) ? 'Pass' : 'Fail'}
+              </span>
+            </div>
+          </div>
+        )}
+
         <div className="table-responsive">
           <table className="table">
             <thead>
@@ -446,8 +468,10 @@ export default function ExaminerRequestDetail() {
                 <th>Subject Name</th>
                 <th>Under Review?</th>
                 <th>Current Mark</th>
+                <th>Current Result</th>
                 <th>Max Mark</th>
                 <th>Faculty Proposed Mark</th>
+                <th>Proposed Result</th>
               </tr>
             </thead>
             <tbody>
@@ -456,6 +480,8 @@ export default function ExaminerRequestDetail() {
                 const pIdx = reqData.subjectIndexes.indexOf(idx);
                 const proposedVal = pIdx >= 0 && marksData.proposedMarks.length > pIdx ? marksData.proposedMarks[pIdx] : null;
                 const isDifferent = proposedVal !== null && proposedVal !== marksData.currentMarks[idx];
+                const curSubPass = marksData.currentMarks[idx] > 0 && (marksData.currentMarks[idx] * 100 >= marksData.maxMarks[idx] * passPercent);
+                const propSubPass = proposedVal !== null ? proposedVal > 0 && (proposedVal * 100 >= marksData.maxMarks[idx] * passPercent) : curSubPass;
 
                 return (
                   <tr key={idx} style={{ background: isUnderReview ? '#f8fafc' : 'transparent' }}>
@@ -468,11 +494,25 @@ export default function ExaminerRequestDetail() {
                       )}
                     </td>
                     <td>{marksData.currentMarks[idx]}</td>
+                    <td>
+                      <span className={`badge ${curSubPass ? 'badge--success' : 'badge--error'}`}>
+                        {curSubPass ? 'Pass' : 'Fail'}
+                      </span>
+                    </td>
                     <td>{marksData.maxMarks[idx]}</td>
                     <td>
                       {proposedVal !== null ? (
                         <span style={{ fontWeight: isDifferent ? 700 : 400, color: isDifferent ? '#16a34a' : '#1e293b' }}>
                           {proposedVal} {isDifferent && '(Revised)'}
+                        </span>
+                      ) : (
+                        <span style={{ color: '#94a3b8' }}>-</span>
+                      )}
+                    </td>
+                    <td>
+                      {proposedVal !== null ? (
+                        <span className={`badge ${propSubPass ? 'badge--success' : 'badge--error'}`}>
+                          {propSubPass ? 'Pass' : 'Fail'}
                         </span>
                       ) : (
                         <span style={{ color: '#94a3b8' }}>-</span>

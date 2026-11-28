@@ -92,6 +92,19 @@ async function main() {
     console.log("  IT2024001 already registered =>", stu3Wallet);
   }
 
+  const stu4Wallet = await contract.getWalletById("COMP2024003");
+  const stu4Target = "0xAEac68eb90757C2219723E2ED6a507a6ca8660d2";
+  if (stu4Wallet === hre.ethers.ZeroAddress) {
+    const tx = await contract.registerStudent(stu4Target, "COMP2024003", "Kaushik Naik", "SE-COMP");
+    await tx.wait();
+    console.log("  Registered COMP2024003 (Kaushik Naik) =>", stu4Target);
+    const fundTx = await admin.sendTransaction({ to: stu4Target, value: hre.ethers.parseEther("10.0") });
+    await fundTx.wait();
+    console.log("  Funded COMP2024003 with 10 ETH");
+  } else {
+    console.log("  COMP2024003 already registered =>", stu4Wallet);
+  }
+
   // 3. Results for Student 1
   const subjects = ["DSA", "OS", "DBMS", "DM"];
   const marks = [82, 74, 88, 91];
@@ -134,6 +147,20 @@ async function main() {
     console.log("  Result published on blockchain for COMP2024002");
   } else {
     console.log("  Result for COMP2024002 already exists on-chain");
+  }
+
+  // 4b. Results for Student 3 (COMP2024003)
+  const res3Status = await contract.getResultStatus("COMP2024003", "SEM3-DEC2025");
+  if (!res3Status[0]) {
+    let tx = await contract.connect(faculty1).uploadResult(
+      "COMP2024003", "SEM3-DEC2025", subjects, [85, 78, 90, 88], maxMarks
+    );
+    await tx.wait();
+    tx = await contract.connect(faculty1).publishResult("COMP2024003", "SEM3-DEC2025");
+    await tx.wait();
+    console.log("  Result published on blockchain for COMP2024003");
+  } else {
+    console.log("  Result for COMP2024003 already exists on-chain");
   }
 
   // 5. Seed backend authentication DB with demo passwords & emails
@@ -183,6 +210,13 @@ async function main() {
       password: "Student@1234",
     },
     {
+      id: "COMP2024003",
+      role: "student",
+      wallet: "0xAEac68eb90757C2219723E2ED6a507a6ca8660d2",
+      email: "kaushiknaik2627@gmail.com",
+      password: "Student@1234",
+    },
+    {
       id: "IT2024001",
       role: "student",
       wallet: student3.address,
@@ -193,7 +227,7 @@ async function main() {
       id: "EXM001",
       role: "examiner",
       wallet: examiner1.address,
-      email: "charles.babbage@example.com",
+      email: "kaushiknaik224@gmail.com",
       password: "Examiner@1234",
     },
   ];

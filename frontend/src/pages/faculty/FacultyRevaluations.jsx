@@ -32,6 +32,7 @@ export default function FacultyRevaluations() {
   const [assignedRequests, setAssignedRequests] = useState([]);
   const [selectedReq, setSelectedReq] = useState(null);
   const [reqMarks, setReqMarks] = useState({ subjects: [], currentMarks: [], maxMarks: [] });
+  const [reqPassPercent, setReqPassPercent] = useState(40);
   const [revisedMarks, setRevisedMarks] = useState({});
   const [changeRecommended, setChangeRecommended] = useState(false);
   const [remarks, setRemarks] = useState('');
@@ -49,7 +50,7 @@ export default function FacultyRevaluations() {
       const readContract = contract || (getReadContract ? await getReadContract() : null);
       if (!readContract || !user) return;
 
-      const facultyWallet = account || user.wallet;
+      const facultyWallet = user.wallet || account;
       const list = [];
 
       // Fetch WithFaculty (status 2) and ReturnedToFaculty (status 4)
@@ -112,6 +113,11 @@ export default function FacultyRevaluations() {
           maxMarks: m.maxMarks.map((x) => Number(x)),
         };
         setReqMarks(marksObj);
+
+        try {
+          const pp = await readContract.passPercent();
+          setReqPassPercent(Number(pp));
+        } catch {}
 
         // Pre-fill revised marks with current marks
         const initial = {};
@@ -217,9 +223,9 @@ export default function FacultyRevaluations() {
         </p>
       </div>
 
-      <ErrorMessage message={error} />
+      <ErrorMessage error={error} />
       <SuccessMessage message={success} />
-      <TxPanel txState={txState} />
+      <TxPanel tx={txState} />
 
       <div className="grid grid--2">
         {/* Left: Queue List */}
@@ -332,13 +338,24 @@ export default function FacultyRevaluations() {
 
               {/* Marks Inputs */}
               <div style={{ marginBottom: '16px' }}>
-                <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '8px' }}>
-                  Requested Subjects & Marks
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                  <label style={{ fontSize: '13px', fontWeight: 600, margin: 0 }}>
+                    Requested Subjects & Marks
+                  </label>
+                  {reqMarks.currentMarks.length > 0 && (
+                    <div style={{ display: 'flex', gap: '12px', fontSize: '12px' }}>
+                      <span>Current: <strong className={`badge ${reqMarks.currentMarks.every((m, i) => m > 0 && (m * 100 >= reqMarks.maxMarks[i] * reqPassPercent)) ? 'badge--success' : 'badge--error'}`}>{reqMarks.currentMarks.every((m, i) => m > 0 && (m * 100 >= reqMarks.maxMarks[i] * reqPassPercent)) ? 'Pass' : 'Fail'}</strong></span>
+                      <span>Proposed: <strong className={`badge ${reqMarks.currentMarks.map((m, i) => changeRecommended && revisedMarks[i] !== undefined && revisedMarks[i] !== '' ? Number(revisedMarks[i]) : m).every((m, i) => m > 0 && (m * 100 >= reqMarks.maxMarks[i] * reqPassPercent)) ? 'badge--success' : 'badge--error'}`}>{reqMarks.currentMarks.map((m, i) => changeRecommended && revisedMarks[i] !== undefined && revisedMarks[i] !== '' ? Number(revisedMarks[i]) : m).every((m, i) => m > 0 && (m * 100 >= reqMarks.maxMarks[i] * reqPassPercent)) ? 'Pass' : 'Fail'}</strong></span>
+                    </div>
+                  )}
+                </div>
                 {selectedReq.subjectIndexes.map((subIdx) => {
                   const subName = reqMarks.subjects[subIdx] || `Subject ${subIdx}`;
                   const currentM = reqMarks.currentMarks[subIdx];
                   const maxM = reqMarks.maxMarks[subIdx];
+                  const revM = revisedMarks[subIdx] !== undefined ? revisedMarks[subIdx] : currentM;
+                  const curSubPass = currentM > 0 && (currentM * 100 >= maxM * reqPassPercent);
+                  const revSubPass = revM > 0 && (Number(revM) * 100 >= maxM * reqPassPercent);
 
                   return (
                     <div
@@ -357,7 +374,7 @@ export default function FacultyRevaluations() {
                       <div>
                         <div style={{ fontWeight: 600, fontSize: '13px' }}>{subName}</div>
                         <div style={{ fontSize: '12px', color: '#64748b' }}>
-                          Current Mark: <strong>{currentM}</strong> / {maxM}
+                          Current Mark: <strong>{currentM}</strong> / {maxM} ({curSubPass ? 'Pass' : 'Fail'})
                         </div>
                       </div>
 
@@ -374,9 +391,12 @@ export default function FacultyRevaluations() {
                             required
                             disabled={isSubmitting}
                           />
+                          <span className={`badge ${revSubPass ? 'badge--success' : 'badge--error'}`}>
+                            {revSubPass ? 'Pass' : 'Fail'}
+                          </span>
                         </div>
                       ) : (
-                        <div style={{ fontSize: '12px', color: '#64748b' }}>Retaining: {currentM}</div>
+                        <div style={{ fontSize: '12px', color: '#64748b' }}>Retaining: {currentM} ({curSubPass ? 'Pass' : 'Fail'})</div>
                       )}
                     </div>
                   );

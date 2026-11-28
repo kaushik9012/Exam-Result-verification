@@ -1,29 +1,48 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useWeb3 } from '../../context/Web3Context';
 import { useAuth } from '../../context/AuthContext';
 import { Loading, EmptyState, ErrorMessage } from '../../components/shared';
 import { Printer, Copy, Check } from 'lucide-react';
 
+const STATUS_LABELS = [
+  'Submitted',
+  'Rejected',
+  'WithFaculty',
+  'FacultyReviewed',
+  'ReturnedToFaculty',
+  'Approved',
+  'Upheld',
+  'Withdrawn',
+];
+
 export default function StudentResult() {
   const { contract, getReadContract, account } = useWeb3();
   const { user } = useAuth();
 
-  const [examId, setExamId] = useState('SEM3-DEC2025');
+  const [examId, setExamId] = useState('');
   const [resultData, setResultData] = useState(null);
   const [studentInfo, setStudentInfo] = useState(null);
   const [className, setClassName] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copiedHash, setCopiedHash] = useState(false);
+  const [activeReval, setActiveReval] = useState(null);
 
   const fetchResult = async () => {
     setError('');
     setResultData(null);
-    setLoading(true);
+    setActiveReval(null);
 
     try {
       const c = contract || getReadContract();
       if (!c || !user) return;
+      if (!examId.trim()) {
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
 
       const rollNo = user.id;
 
@@ -63,6 +82,13 @@ export default function StudentResult() {
       const totalMax = maxMarks.reduce((acc, curr) => acc + curr, 0);
       const percentage = totalMax > 0 ? ((totalObtained / totalMax) * 100).toFixed(2) : 0;
 
+      // Compute outcome from contract getOutcome
+      const outcome = await c.getOutcome(rollNo, examId.trim(), Number(rv.version));
+      const passed = Boolean(outcome[0]);
+      const failedCount = Number(outcome[1]);
+      const failedIndexes = outcome[2].map(Number);
+      const failedSubjects = failedIndexes.map(i => subjects[i]);
+
       setResultData({
         rollNo,
         examId: examId.trim(),
@@ -77,7 +103,28 @@ export default function StudentResult() {
         timestamp: new Date(Number(rv.timestamp) * 1000).toLocaleString(),
         enteredBy: rv.enteredBy,
         txHash,
+        passed,
+        failedCount,
+        failedIndexes,
+        failedSubjects,
       });
+
+      // Check for active or recent revaluation requests
+      try {
+        const studentWallet = account || user.wallet;
+        const revalIds = await c.getStudentRevaluations(studentWallet);
+        if (revalIds && revalIds.length > 0) {
+          const latestId = Number(revalIds[revalIds.length - 1]);
+          const req = await c.getRevaluation(latestId);
+          const sNum = Number(req.status);
+          setActiveReval({
+            id: latestId,
+            status: STATUS_LABELS[sNum] || 'Unknown',
+            statusCode: sNum,
+            version: Number(req.resultVersion),
+          });
+        }
+      } catch {}
     } catch (err) {
       setError('No published examination result found for this exam ID.');
     } finally {
@@ -143,6 +190,50 @@ export default function StudentResult() {
         <Loading />
       ) : resultData ? (
         <>
+          {activeReval && activeReval.statusCode !== 5 && activeReval.statusCode !== 1 && activeReval.statusCode !== 7 && (
+            <div style={{
+              background: '#eff6ff',
+              border: '1px solid #bfdbfe',
+              borderRadius: 'var(--radius-control)',
+              padding: '1rem',
+              marginBottom: '1.5rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.75rem'
+            }}>
+              <div>
+                <div style={{ fontWeight: 600, color: '#1e40af', marginBottom: '0.25rem' }}>
+                  Revaluation Request #{activeReval.id} In Progress ({activeReval.status})
+                </div>
+                <div style={{ fontSize: '0.85rem', color: '#1e3a8a' }}>
+                  A revaluation request has been submitted for this result. The statement below displays published Version {resultData.version}. Marks will automatically update upon final approval and publication by the examiner.
+                </div>
+              </div>
+              <Link to="/student/revaluation" className="btn btn--secondary btn--small">
+                Track Revaluation
+              </Link>
+            </div>
+          )}
+
+          {resultData.version > 1 && (
+            <div style={{
+              background: '#f0fdf4',
+              border: '1px solid #bbf7d0',
+              borderRadius: 'var(--radius-control)',
+              padding: '1rem',
+              marginBottom: '1.5rem',
+            }}>
+              <div style={{ fontWeight: 600, color: '#166534', marginBottom: '0.25rem' }}>
+                Updated Statement (Version {resultData.version})
+              </div>
+              <div style={{ fontSize: '0.85rem', color: '#14532d' }}>
+                Your official examination marks have been updated on the blockchain following an approved revaluation or correction.
+              </div>
+            </div>
+          )}
+
           <div className="hero-summary-card">
             <div className="hero-summary-card__grid">
               <div className="hero-summary-card__col">
@@ -157,7 +248,23 @@ export default function StudentResult() {
                 <span className="hero-summary-card__label">On-chain Version</span>
                 <span className="hero-summary-card__value">Version {resultData.version}</span>
               </div>
+              <div className="hero-summary-card__col">
+                <span className="hero-summary-card__label">Result</span>
+                <span className="hero-summary-card__value">{resultData.passed ? 'Pass' : 'Fail'}</span>
+              </div>
             </div>
+            {!resultData.passed && resultData.failedSubjects && resultData.failedSubjects.length > 0 && (
+              <div style={{ marginTop: '0.75rem', fontSize: '0.9rem', color: 'rgba(255,255,255,0.95)' }}>
+                Failed in: {resultData.failedSubjects.join(', ')}
+              </div>
+            )}
+          </div>
+
+          <div className="print-summary" style={{ display: 'none' }}>
+            <p><strong>Overall Result:</strong> {resultData.passed ? 'Pass' : 'Fail'}</p>
+            {!resultData.passed && resultData.failedSubjects && resultData.failedSubjects.length > 0 && (
+              <p>Failed in: {resultData.failedSubjects.join(', ')}</p>
+            )}
           </div>
 
           <div className="card">
@@ -192,27 +299,34 @@ export default function StudentResult() {
                     <th>Subject Code</th>
                     <th>Maximum Marks</th>
                     <th>Marks Obtained</th>
-                    <th>Status</th>
+                    <th>Result</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {resultData.subjects.map((sub, idx) => (
-                    <tr key={idx}>
-                      <td style={{ fontWeight: 600 }}>{sub}</td>
-                      <td>{resultData.maxMarks[idx]}</td>
-                      <td style={{ fontWeight: 600 }}>{resultData.marks[idx]}</td>
-                      <td>
-                        <span className={`badge ${resultData.marks[idx] >= resultData.maxMarks[idx] * 0.4 ? 'badge--success' : 'badge--error'}`}>
-                          {resultData.marks[idx] >= resultData.maxMarks[idx] * 0.4 ? 'PASS' : 'FAIL'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {resultData.subjects.map((sub, idx) => {
+                    const isSubPassed = !resultData.failedIndexes.includes(idx);
+                    return (
+                      <tr key={idx}>
+                        <td style={{ fontWeight: 600 }}>{sub}</td>
+                        <td>{resultData.maxMarks[idx]}</td>
+                        <td style={{ fontWeight: 600 }}>{resultData.marks[idx]}</td>
+                        <td>
+                          <span className={`badge ${isSubPassed ? 'badge--success' : 'badge--error'}`}>
+                            {isSubPassed ? 'Pass' : 'Fail'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                   <tr style={{ fontWeight: 700 }}>
                     <td>TOTAL</td>
                     <td>{resultData.totalMax}</td>
                     <td>{resultData.totalObtained}</td>
-                    <td>{resultData.percentage}%</td>
+                    <td>
+                      <span className={`badge ${resultData.passed ? 'badge--success' : 'badge--error'}`}>
+                        {resultData.passed ? 'Pass' : 'Fail'}
+                      </span>
+                    </td>
                   </tr>
                 </tbody>
               </table>

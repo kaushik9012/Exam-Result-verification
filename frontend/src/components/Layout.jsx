@@ -78,7 +78,7 @@ export default function Layout({ role }) {
     <div className="app-shell">
       <div className="app-container">
         <header className="topbar-pill">
-          <span className="topbar__title">Exam Result Registry</span>
+          <span className="topbar__title">Examledger</span>
           <div className="topbar__actions">
             <span className="topbar__chip topbar__chip--network">{getNetworkName(chainId)}</span>
             <span className="topbar__chip topbar__chip--role">{role?.toUpperCase()}</span>

@@ -14,10 +14,10 @@ describe("ExamResultRegistry - Examiner & Revaluation", function () {
   const MARKS = [80, 85, 90];
   const MAX_MARKS = [100, 100, 100];
 
-  function computeResultHash(rollNo, examId, subjects, marks, maxMarks) {
+  function computeResultHash(rollNo, examId, subjects, marks, maxMarks, passPercent = 40) {
     const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
-      ["string", "string", "string[]", "uint16[]", "uint16[]"],
-      [rollNo, examId, subjects, marks, maxMarks]
+      ["string", "string", "string[]", "uint16[]", "uint16[]", "uint8"],
+      [rollNo, examId, subjects, marks, maxMarks, passPercent]
     );
     return ethers.keccak256(encoded);
   }

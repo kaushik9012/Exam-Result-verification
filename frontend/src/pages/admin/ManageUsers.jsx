@@ -54,6 +54,11 @@ export default function ManageUsers() {
             const sClass = await c.getStudentClass(w);
             classes = [sClass[1]];
           } catch {}
+        } else if (Number(u.role) === 4) {
+          // Examiner
+          try {
+            classes = await c.getExaminerClasses(w);
+          } catch {}
         }
 
         const backendInfo = backendStatusMap[u.id];
@@ -62,7 +67,7 @@ export default function ManageUsers() {
           wallet: u.wallet,
           id: u.id,
           name: u.name,
-          role: Number(u.role) === 1 ? 'Admin' : Number(u.role) === 2 ? 'Faculty' : 'Student',
+          role: Number(u.role) === 1 ? 'Admin' : Number(u.role) === 2 ? 'Faculty' : Number(u.role) === 4 ? 'Examiner' : 'Student',
           active: Boolean(u.active),
           classes: classes,
           email: backendInfo?.email || null,
@@ -90,15 +95,18 @@ export default function ManageUsers() {
     setTxState({ status: 'pending' });
 
     try {
-      const c = contract || (getWriteContract ? await getWriteContract() : null);
-      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
-      const tx = await c.setUserActive(user.wallet, !user.active);
-      const receipt = await tx.wait();
+      const res = await authFetch('/api/admin/toggle-user-active', {
+        method: 'POST',
+        body: JSON.stringify({ wallet: user.wallet, active: !user.active }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update user status');
+
       setTxState({
         status: 'confirmed',
-        hash: receipt.hash,
-        blockNumber: receipt.blockNumber,
-        gasUsed: receipt.gasUsed,
+        hash: data.hash,
+        blockNumber: data.blockNumber,
+        gasUsed: data.gasUsed,
       });
       setSuccess(`User ${user.id} has been ${!user.active ? 'activated' : 'deactivated'}.`);
       await fetchUsers();
@@ -116,17 +124,24 @@ export default function ManageUsers() {
     setTxState({ status: 'pending' });
 
     try {
-      const c = contract || (getWriteContract ? await getWriteContract() : null);
-      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
-      const tx = await c.assignClassToFaculty(selectedUser.wallet, newClassInput.trim().toUpperCase());
-      const receipt = await tx.wait();
+      const res = await authFetch('/api/admin/assign-class', {
+        method: 'POST',
+        body: JSON.stringify({
+          wallet: selectedUser.wallet,
+          classCode: newClassInput.trim(),
+          role: selectedUser.role,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to assign class');
+
       setTxState({
         status: 'confirmed',
-        hash: receipt.hash,
-        blockNumber: receipt.blockNumber,
-        gasUsed: receipt.gasUsed,
+        hash: data.hash,
+        blockNumber: data.blockNumber,
+        gasUsed: data.gasUsed,
       });
-      setSuccess(`Class ${newClassInput.toUpperCase()} assigned to faculty.`);
+      setSuccess(`Class ${newClassInput.toUpperCase()} assigned successfully.`);
       setNewClassInput('');
       await fetchUsers();
     } catch (err) {
@@ -143,17 +158,24 @@ export default function ManageUsers() {
     setTxState({ status: 'pending' });
 
     try {
-      const c = contract || (getWriteContract ? await getWriteContract() : null);
-      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
-      const tx = await c.removeClassFromFaculty(selectedUser.wallet, classCode);
-      const receipt = await tx.wait();
+      const res = await authFetch('/api/admin/remove-class', {
+        method: 'POST',
+        body: JSON.stringify({
+          wallet: selectedUser.wallet,
+          classCode,
+          role: selectedUser.role,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to remove class');
+
       setTxState({
         status: 'confirmed',
-        hash: receipt.hash,
-        blockNumber: receipt.blockNumber,
-        gasUsed: receipt.gasUsed,
+        hash: data.hash,
+        blockNumber: data.blockNumber,
+        gasUsed: data.gasUsed,
       });
-      setSuccess(`Class ${classCode} removed from faculty.`);
+      setSuccess(`Class ${classCode} removed successfully.`);
       await fetchUsers();
     } catch (err) {
       const msg = mapContractError(err);

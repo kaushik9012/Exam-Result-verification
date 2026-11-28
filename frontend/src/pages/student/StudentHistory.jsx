@@ -7,15 +7,20 @@ export default function StudentHistory() {
   const { contract, getReadContract, account } = useWeb3();
   const { user } = useAuth();
 
-  const [examId, setExamId] = useState('SEM3-DEC2025');
+  const [examId, setExamId] = useState('');
   const [versions, setVersions] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   const fetchHistory = async () => {
-    setLoading(true);
     try {
       const c = contract || getReadContract();
       if (!c || !user) return;
+      if (!examId.trim()) {
+        setVersions([]);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
 
       const rollNo = user.id;
       const count = Number(await c.getVersionCount(rollNo, examId.trim()));
@@ -24,6 +29,11 @@ export default function StudentHistory() {
       for (let ver = 1; ver <= count; ver++) {
         try {
           const v = await c.getVersion(rollNo, examId.trim(), ver);
+          let passed = null;
+          try {
+            const outcome = await c.getOutcome(rollNo, examId.trim(), ver);
+            passed = Boolean(outcome[0]);
+          } catch {}
           list.push({
             version: Number(v.version),
             subjects: v.subjects,
@@ -33,6 +43,7 @@ export default function StudentHistory() {
             timestamp: new Date(Number(v.timestamp) * 1000).toLocaleString(),
             reason: v.reason || 'Initial Publication',
             enteredBy: v.enteredBy,
+            passed,
           });
         } catch {}
       }
@@ -85,6 +96,11 @@ export default function StudentHistory() {
                 <span className="badge badge--info" style={{ marginRight: '0.5rem' }}>
                   Version {ver.version} {idx === versions.length - 1 ? '(Current)' : ''}
                 </span>
+                {ver.passed !== null && (
+                  <span className={`badge ${ver.passed ? 'badge--success' : 'badge--error'}`} style={{ marginRight: '0.5rem' }}>
+                    {ver.passed ? 'Pass' : 'Fail'}
+                  </span>
+                )}
                 <span style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
                   Recorded on {ver.timestamp}
                 </span>

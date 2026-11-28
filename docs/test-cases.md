@@ -174,4 +174,27 @@ This document records the comprehensive test suite executed against the ExamResu
 | TC-ACT-07 | Brute-force lockout enforcement | 5 consecutive failed password attempts | Account locked for 15 minutes; failed_attempts recorded | Pass |
 | TC-ACT-08 | Immediate JWT revocation on password change | Change password, then use previous JWT token | Returns 401 Session revoked due to tokenVersion increment | Pass |
 
-Total Test Cases: 147. Passing: 147. Failing: 0. Test Suite Execution: All 147 tests verified and passing.
+## 6. Pass/Fail Decision Logic & Outcome Test Cases (TC-PF-01 to TC-PF-18)
+
+| Test ID | Description | Input / Condition | Expected Result | Actual Result |
+|---|---|---|---|---|
+| TC-PF-01 | Boundary pass condition | marks * 100 == maxMarks * passPercent (40/100, 30/75 at 40%) | isSubjectPassed returns true | Pass |
+| TC-PF-02 | Boundary fail condition | One mark below passing mark (39/100, 29/75 at 40%) | isSubjectPassed returns false | Pass |
+| TC-PF-03 | Zero marks unconditional fail | Marks of 0 evaluated under any threshold | isSubjectPassed returns false | Pass |
+| TC-PF-04 | 100% threshold boundary | passPercent=100 requires full marks (100/100 pass, 99/100 fail) | Passes only on full marks | Pass |
+| TC-PF-05 | Default passPercent setting | Contract deployment | passPercent defaults to 40 | Pass |
+| TC-PF-06 | Admin setPassPercent within range | Admin sets 50%, 1%, 100% | Emits PassPercentChanged with old/new values | Pass |
+| TC-PF-07 | Non-admin setPassPercent reverts | Faculty or student calls setPassPercent | Reverts with Unauthorized | Pass |
+| TC-PF-08 | Out-of-bounds passPercent reverts | passPercent = 0 or 101 | Reverts with InvalidPassPercent | Pass |
+| TC-PF-09 | Overall Pass outcome | All subjects meet or exceed passing threshold | getOutcome returns passed=true, failedCount=0, failedIndexes=[] | Pass |
+| TC-PF-10 | Overall Fail with 1 failed subject | 1 subject below threshold | getOutcome returns passed=false, failedCount=1, failedIndexes=[1] | Pass |
+| TC-PF-11 | Overall Fail with multiple failed subjects | Multiple subjects below threshold | getOutcome returns passed=false, failedCount=2, failedIndexes=[0, 2] | Pass |
+| TC-PF-12 | Preserving passPercent on setting change | Result published at 40%, admin changes to 50% | Version 1 retains 40%, hash unchanged; new result uses 50% | Pass |
+| TC-PF-13 | Correction inherits superseded passPercent | Admin changes setting to 60%, approved correction creates V2 | Version 2 retains original 40% snapshot | Pass |
+| TC-PF-14 | Revaluation outcome transition | Revaluation increases marks from 35 to 45 (threshold 40) | V1 remains Fail; V2 transitions to Pass | Pass |
+| TC-PF-15 | Hash includes passPercent | keccak256 encoding includes uint8 passPercent | verifyResult valid with 40%, invalid if tampered to 50% | Pass |
+| TC-PF-16 | verifyResult privacy guarantee | Outsider calls public verifyResult | Returns exactly 4 fields (valid, status, ver, ts); no outcome | Pass |
+| TC-PF-17 | Event privacy guarantee | Faculty publishes result | ResultPublished does not emit marks or Pass/Fail outcome | Pass |
+| TC-PF-18 | Access control on getOutcome | Student owner, class faculty, class examiner, admin vs unassigned | Allowed parties succeed; outsiders revert Unauthorized; draft reverts ResultNotPublished | Pass |
+
+Total Test Cases: 173. Passing: 173. Failing: 0. Test Suite Execution: All 173 tests verified and passing.

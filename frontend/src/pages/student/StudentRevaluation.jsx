@@ -35,7 +35,7 @@ export default function StudentRevaluation() {
   const { contract, getReadContract, getWriteContract, account } = useWeb3();
   const { user } = useAuth();
 
-  const [examId, setExamId] = useState('SEM3-DEC2025');
+  const [examId, setExamId] = useState('');
   const [publishedResult, setPublishedResult] = useState(null);
   const [windowDeadline, setWindowDeadline] = useState(null);
   const [isWindowOpen, setIsWindowOpen] = useState(true);
@@ -72,12 +72,18 @@ export default function StudentRevaluation() {
         const deadlineSec = publishTs + wDays * 86400;
         const deadlineDate = new Date(deadlineSec * 1000);
 
+        let passPercent = 40;
+        try {
+          passPercent = Number(rv.passPercent);
+        } catch {}
+
         setPublishedResult({
           subjects: rv.subjects,
           marks: rv.marks.map((m) => Number(m)),
           maxMarks: rv.maxMarks.map((m) => Number(m)),
           version: Number(rv.version),
           timestamp: publishTs,
+          passPercent,
         });
         setWindowDeadline(deadlineDate);
         setIsWindowOpen(Date.now() <= deadlineDate.getTime());
@@ -116,6 +122,9 @@ export default function StudentRevaluation() {
           statusCode: statusNum,
           examiner: req.examiner,
           faculty: req.faculty,
+          proposedMarks: req.proposedMarks ? req.proposedMarks.map((x) => Number(x)) : [],
+          examinerNote: req.examinerNote || '',
+          facultyRemarks: req.facultyRemarks || '',
           createdAt: Number(req.createdAt),
           updatedAt: Number(req.updatedAt),
         });
@@ -328,7 +337,7 @@ export default function StudentRevaluation() {
                         disabled={!isWindowOpen || isSubmitting}
                       />
                       <span style={{ fontSize: '13px', fontWeight: 500 }}>
-                        {sub} ({publishedResult.marks[idx]} / {publishedResult.maxMarks[idx]})
+                        {sub} ({publishedResult.marks[idx]} / {publishedResult.maxMarks[idx]}) - {publishedResult.marks[idx] > 0 && (publishedResult.marks[idx] * 100 >= publishedResult.maxMarks[idx] * (publishedResult.passPercent || 40)) ? 'Pass' : 'Fail'}
                       </span>
                     </label>
                   ))}
@@ -413,7 +422,7 @@ export default function StudentRevaluation() {
                           className="btn btn--secondary btn--small"
                           onClick={() => loadHistory(req.id)}
                         >
-                          {activeHistoryId === req.id ? 'Hide Timeline' : 'View Timeline'}
+                          {activeHistoryId === req.id ? 'Hide Details' : 'View Details & Marks'}
                         </button>
                       </td>
                       <td>
@@ -433,9 +442,85 @@ export default function StudentRevaluation() {
                     </tr>
                     {activeHistoryId === req.id && (
                       <tr>
-                        <td colSpan="7" style={{ background: '#f8fafc', padding: '16px' }}>
+                        <td colSpan="7" style={{ background: '#f8fafc', padding: '20px' }}>
+                          {/* Subject Marks Table */}
+                          <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '10px' }}>
+                            Subject-wise Revaluation Marks Breakdown (Request #{req.id})
+                          </div>
+                          <div className="table-responsive" style={{ marginBottom: '16px', background: '#ffffff', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                            <table className="table" style={{ margin: 0 }}>
+                              <thead>
+                                <tr>
+                                  <th>Subject</th>
+                                  <th>Published Mark</th>
+                                  <th>Proposed Revaluation Mark</th>
+                                  <th>Outcome Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {req.subjectIndexes.map((subIdx, i) => {
+                                  const subName = publishedResult?.subjects[subIdx] || `Subject ${subIdx}`;
+                                  const curMark = publishedResult?.marks[subIdx] !== undefined ? publishedResult.marks[subIdx] : '-';
+                                  const maxMark = publishedResult?.maxMarks[subIdx] !== undefined ? publishedResult.maxMarks[subIdx] : '-';
+                                  const hasProposed = req.proposedMarks && req.proposedMarks.length > i && req.statusCode >= 3;
+                                  const propMark = hasProposed ? req.proposedMarks[i] : null;
+
+                                  return (
+                                    <tr key={i}>
+                                      <td style={{ fontWeight: 600 }}>{subName}</td>
+                                      <td>{curMark} / {maxMark}</td>
+                                      <td>
+                                        {hasProposed ? (
+                                          <span style={{ fontWeight: 600, color: propMark > curMark ? '#166534' : propMark < curMark ? '#991b1b' : 'inherit' }}>
+                                            {propMark} / {maxMark} {propMark > curMark ? '(Increased)' : propMark < curMark ? '(Decreased)' : '(Unchanged)'}
+                                          </span>
+                                        ) : req.statusCode === 1 ? (
+                                          <span style={{ color: '#64748b' }}>Screening Rejected</span>
+                                        ) : (
+                                          <span style={{ color: '#64748b' }}>Under Academic Review</span>
+                                        )}
+                                      </td>
+                                      <td>
+                                        {req.statusCode === 5 ? (
+                                          <span className="badge badge--success">Approved on-chain</span>
+                                        ) : req.statusCode === 6 ? (
+                                          <span className="badge badge--secondary">Original Mark Upheld</span>
+                                        ) : req.statusCode >= 3 ? (
+                                          <span className="badge badge--warning">Proposed by Faculty</span>
+                                        ) : (
+                                          <span className="badge badge--info">Awaiting Review</span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {/* Notes & Remarks */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+                            <div style={{ background: '#ffffff', padding: '12px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '12px' }}>
+                              <div style={{ fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Student Submission Reason</div>
+                              <div>{req.reason}</div>
+                            </div>
+                            {req.examinerNote && (
+                              <div style={{ background: '#ffffff', padding: '12px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '12px' }}>
+                                <div style={{ fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Examiner Note</div>
+                                <div>{req.examinerNote}</div>
+                              </div>
+                            )}
+                            {req.facultyRemarks && (
+                              <div style={{ background: '#ffffff', padding: '12px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '12px' }}>
+                                <div style={{ fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Faculty Remarks</div>
+                                <div>{req.facultyRemarks}</div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Chain of Custody Timeline */}
                           <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '8px' }}>
-                            Chain of Custody Timeline for Request #{req.id}
+                            Chain of Custody Audit Timeline
                           </div>
                           {!historyMap[req.id] ? (
                             <div style={{ color: '#64748b', fontSize: '12px' }}>Loading timeline...</div>

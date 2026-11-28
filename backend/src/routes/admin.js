@@ -4,7 +4,7 @@ const { Router } = require('express');
 const crypto = require('crypto');
 const { z } = require('zod');
 const db = require('../db');
-const { getContract } = require('../contract');
+const { getContract, getAdminContract, getProvider } = require('../contract');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { sendActivationEmail, isSmtpConfigured } = require('../mailer');
 const logger = require('../logger');
@@ -426,6 +426,334 @@ router.get('/check-email', (req, res) => {
   const isDuplicate = existing && (!excludeId || existing.id !== excludeId);
 
   return res.json({ exists: Boolean(isDuplicate), user: isDuplicate ? { id: existing.id } : null });
+});
+
+// --------------- Registration & Management Endpoints (Bypasses MetaMask nonce drift) ---------------
+
+async function sendUserInvitationSafe(entry, role, onChainWallet, onChainName) {
+  upsertUser.run(entry.id, role, entry.email, onChainWallet);
+  invalidateTokensForUser.run(entry.id);
+
+  if (!isSmtpConfigured()) {
+    updateUserStatus.run('Pending', 'SMTP not configured', Date.now(), entry.id);
+    return { id: entry.id, email: entry.email, status: 'Pending', failureReason: 'SMTP not configured' };
+  }
+
+  try {
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = Date.now() + TOKEN_EXPIRY_MS;
+
+    insertActivationToken.run(entry.id, tokenHash, expiresAt, Date.now());
+
+    await sendActivationEmail({
+      email: entry.email,
+      name: onChainName || entry.id,
+      id: entry.id,
+      token: rawToken,
+      wallet: onChainWallet,
+    });
+
+    updateUserStatus.run('Sent', null, Date.now(), entry.id);
+    return { id: entry.id, email: entry.email, status: 'Sent', failureReason: null };
+  } catch (err) {
+    updateUserStatus.run('Failed', err.message, Date.now(), entry.id);
+    return { id: entry.id, email: entry.email, status: 'Failed', failureReason: err.message };
+  }
+}
+
+// POST /api/admin/register-faculty
+router.post('/register-faculty', async (req, res) => {
+  try {
+    const p = getProvider();
+    const adminContract = getAdminContract();
+    const adminAddr = await adminContract.runner.getAddress();
+    const nonce = await p.getTransactionCount(adminAddr, 'latest');
+
+    const isBatch = Array.isArray(req.body.users);
+    const users = isBatch ? req.body.users : [req.body];
+
+    if (users.length === 0) {
+      return res.status(400).json({ error: 'No users provided' });
+    }
+
+    // Check duplicate emails
+    for (const u of users) {
+      const existing = findUserByEmail.get(u.email.toLowerCase());
+      if (existing && existing.id !== u.id) {
+        return res.status(400).json({ error: `Email ${u.email} is already taken by ${existing.id}` });
+      }
+    }
+
+    let receipt;
+    if (isBatch && users.length > 1) {
+      const wallets = users.map((u) => u.wallet.trim());
+      const ids = users.map((u) => u.id.trim());
+      const names = users.map((u) => u.name.trim());
+      const classes = users.map((u) =>
+        u.classes
+          .split(';')
+          .map((c) => c.trim().toUpperCase())
+          .filter(Boolean)
+      );
+      const tx = await adminContract.registerFacultyBatch(wallets, ids, names, classes, { nonce });
+      receipt = await tx.wait();
+    } else {
+      const u = users[0];
+      const classList = u.classes
+        .split(';')
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
+      const tx = await adminContract.registerFaculty(u.wallet.trim(), u.id.trim(), u.name.trim(), classList, { nonce });
+      receipt = await tx.wait();
+    }
+
+    const invitationResults = [];
+    for (const u of users) {
+      const resInv = await sendUserInvitationSafe(u, 'faculty', u.wallet.trim(), u.name.trim());
+      invitationResults.push({
+        ...resInv,
+        name: u.name,
+        classes: u.classes,
+        wallet: u.wallet,
+      });
+    }
+
+    return res.json({
+      success: true,
+      hash: receipt.hash,
+      blockNumber: receipt.blockNumber,
+      gasUsed: receipt.gasUsed ? receipt.gasUsed.toString() : '0',
+      results: invitationResults,
+    });
+  } catch (err) {
+    logger.error('register-faculty error', { error: err.message });
+    return res.status(400).json({ error: err.reason || err.shortMessage || err.message });
+  }
+});
+
+// POST /api/admin/register-student
+router.post('/register-student', async (req, res) => {
+  try {
+    const p = getProvider();
+    const adminContract = getAdminContract();
+    const adminAddr = await adminContract.runner.getAddress();
+    const nonce = await p.getTransactionCount(adminAddr, 'latest');
+
+    const isBatch = Array.isArray(req.body.users);
+    const users = isBatch ? req.body.users : [req.body];
+
+    if (users.length === 0) {
+      return res.status(400).json({ error: 'No users provided' });
+    }
+
+    // Check duplicate emails
+    for (const u of users) {
+      const existing = findUserByEmail.get(u.email.toLowerCase());
+      if (existing && existing.id !== (u.id || u.rollNo)) {
+        return res.status(400).json({ error: `Email ${u.email} is already taken by ${existing.id}` });
+      }
+    }
+
+    let receipt;
+    if (isBatch && users.length > 1) {
+      const wallets = users.map((u) => u.wallet.trim());
+      const rolls = users.map((u) => (u.rollNo || u.id).trim());
+      const names = users.map((u) => u.name.trim());
+      const classes = users.map((u) => (u.classCode || u.class).trim().toUpperCase());
+      const tx = await adminContract.registerStudentBatch(wallets, rolls, names, classes, { nonce });
+      receipt = await tx.wait();
+    } else {
+      const u = users[0];
+      const roll = (u.rollNo || u.id).trim();
+      const cls = (u.classCode || u.class).trim().toUpperCase();
+      const tx = await adminContract.registerStudent(u.wallet.trim(), roll, u.name.trim(), cls, { nonce });
+      receipt = await tx.wait();
+    }
+
+    const invitationResults = [];
+    for (const u of users) {
+      const roll = (u.rollNo || u.id).trim();
+      const resInv = await sendUserInvitationSafe({ id: roll, email: u.email }, 'student', u.wallet.trim(), u.name.trim());
+      invitationResults.push({
+        ...resInv,
+        name: u.name,
+        classes: u.classCode || u.class,
+        wallet: u.wallet,
+      });
+    }
+
+    return res.json({
+      success: true,
+      hash: receipt.hash,
+      blockNumber: receipt.blockNumber,
+      gasUsed: receipt.gasUsed ? receipt.gasUsed.toString() : '0',
+      results: invitationResults,
+    });
+  } catch (err) {
+    logger.error('register-student error', { error: err.message });
+    return res.status(400).json({ error: err.reason || err.shortMessage || err.message });
+  }
+});
+
+// POST /api/admin/register-examiner
+router.post('/register-examiner', async (req, res) => {
+  try {
+    const p = getProvider();
+    const adminContract = getAdminContract();
+    const adminAddr = await adminContract.runner.getAddress();
+    const nonce = await p.getTransactionCount(adminAddr, 'latest');
+
+    const isBatch = Array.isArray(req.body.users);
+    const users = isBatch ? req.body.users : [req.body];
+
+    if (users.length === 0) {
+      return res.status(400).json({ error: 'No users provided' });
+    }
+
+    // Check duplicate emails
+    for (const u of users) {
+      const existing = findUserByEmail.get(u.email.toLowerCase());
+      if (existing && existing.id !== u.id) {
+        return res.status(400).json({ error: `Email ${u.email} is already taken by ${existing.id}` });
+      }
+    }
+
+    let receipt;
+    if (isBatch && users.length > 1) {
+      const wallets = users.map((u) => u.wallet.trim());
+      const ids = users.map((u) => u.id.trim());
+      const names = users.map((u) => u.name.trim());
+      const classes = users.map((u) =>
+        u.classes
+          .split(';')
+          .map((c) => c.trim().toUpperCase())
+          .filter(Boolean)
+      );
+      const tx = await adminContract.registerExaminerBatch(wallets, ids, names, classes, { nonce });
+      receipt = await tx.wait();
+    } else {
+      const u = users[0];
+      const classList = u.classes
+        .split(';')
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
+      const tx = await adminContract.registerExaminer(u.wallet.trim(), u.id.trim(), u.name.trim(), classList, { nonce });
+      receipt = await tx.wait();
+    }
+
+    const invitationResults = [];
+    for (const u of users) {
+      const resInv = await sendUserInvitationSafe(u, 'examiner', u.wallet.trim(), u.name.trim());
+      invitationResults.push({
+        ...resInv,
+        name: u.name,
+        classes: u.classes,
+        wallet: u.wallet,
+      });
+    }
+
+    return res.json({
+      success: true,
+      hash: receipt.hash,
+      blockNumber: receipt.blockNumber,
+      gasUsed: receipt.gasUsed ? receipt.gasUsed.toString() : '0',
+      results: invitationResults,
+    });
+  } catch (err) {
+    logger.error('register-examiner error', { error: err.message });
+    return res.status(400).json({ error: err.reason || err.shortMessage || err.message });
+  }
+});
+
+// POST /api/admin/toggle-user-active
+router.post('/toggle-user-active', async (req, res) => {
+  try {
+    const { wallet, active } = req.body;
+    if (!wallet) return res.status(400).json({ error: 'Wallet address required' });
+
+    const p = getProvider();
+    const adminContract = getAdminContract();
+    const adminAddr = await adminContract.runner.getAddress();
+    const nonce = await p.getTransactionCount(adminAddr, 'latest');
+
+    const tx = await adminContract.setUserActive(wallet.trim(), Boolean(active), { nonce });
+    const receipt = await tx.wait();
+
+    return res.json({
+      success: true,
+      hash: receipt.hash,
+      blockNumber: receipt.blockNumber,
+      gasUsed: receipt.gasUsed ? receipt.gasUsed.toString() : '0',
+    });
+  } catch (err) {
+    logger.error('toggle-user-active error', { error: err.message });
+    return res.status(400).json({ error: err.reason || err.shortMessage || err.message });
+  }
+});
+
+// POST /api/admin/assign-class
+router.post('/assign-class', async (req, res) => {
+  try {
+    const { wallet, classCode, role } = req.body;
+    if (!wallet || !classCode) return res.status(400).json({ error: 'Wallet and classCode required' });
+
+    const p = getProvider();
+    const adminContract = getAdminContract();
+    const adminAddr = await adminContract.runner.getAddress();
+    const nonce = await p.getTransactionCount(adminAddr, 'latest');
+
+    const cleanClass = classCode.trim().toUpperCase();
+    let tx;
+    if (role === 'Examiner') {
+      tx = await adminContract.assignClassToExaminer(wallet.trim(), cleanClass, { nonce });
+    } else {
+      tx = await adminContract.assignClassToFaculty(wallet.trim(), cleanClass, { nonce });
+    }
+    const receipt = await tx.wait();
+
+    return res.json({
+      success: true,
+      hash: receipt.hash,
+      blockNumber: receipt.blockNumber,
+      gasUsed: receipt.gasUsed ? receipt.gasUsed.toString() : '0',
+    });
+  } catch (err) {
+    logger.error('assign-class error', { error: err.message });
+    return res.status(400).json({ error: err.reason || err.shortMessage || err.message });
+  }
+});
+
+// POST /api/admin/remove-class
+router.post('/remove-class', async (req, res) => {
+  try {
+    const { wallet, classCode, role } = req.body;
+    if (!wallet || !classCode) return res.status(400).json({ error: 'Wallet and classCode required' });
+
+    const p = getProvider();
+    const adminContract = getAdminContract();
+    const adminAddr = await adminContract.runner.getAddress();
+    const nonce = await p.getTransactionCount(adminAddr, 'latest');
+
+    const cleanClass = classCode.trim().toUpperCase();
+    let tx;
+    if (role === 'Examiner') {
+      tx = await adminContract.removeClassFromExaminer(wallet.trim(), cleanClass, { nonce });
+    } else {
+      tx = await adminContract.removeClassFromFaculty(wallet.trim(), cleanClass, { nonce });
+    }
+    const receipt = await tx.wait();
+
+    return res.json({
+      success: true,
+      hash: receipt.hash,
+      blockNumber: receipt.blockNumber,
+      gasUsed: receipt.gasUsed ? receipt.gasUsed.toString() : '0',
+    });
+  } catch (err) {
+    logger.error('remove-class error', { error: err.message });
+    return res.status(400).json({ error: err.reason || err.shortMessage || err.message });
+  }
 });
 
 module.exports = router;

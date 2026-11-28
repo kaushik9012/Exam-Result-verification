@@ -195,3 +195,28 @@ flowchart TD
     InsertNotif --> SendMail[Send Plain-Text Email via Nodemailer: Request ID + Status Only]
     SendMail --> PortalSync[User Receives Email and Sees Badge in In-Portal Inbox]
 ```
+
+## 7. Pass/Fail Decision Logic Flow
+
+```mermaid
+flowchart TD
+    StartCheck([Evaluate Result Version]) --> Init[Read Version Subjects, Marks, MaxMarks, PassPercent]
+    Init --> SetCounts[Initialize failedCount = 0, failedIndexes = empty]
+    SetCounts --> LoopSubs{For Each Subject i in 0..N-1}
+    
+    LoopSubs --> CheckZero{Is marks[i] == 0?}
+    CheckZero -- Yes --> MarkFail[Mark Subject as Failed]
+    CheckZero -- No --> CheckMath{marks[i] * 100 < maxMarks[i] * passPercent?}
+    CheckMath -- Yes --> MarkFail
+    CheckMath -- No --> MarkPass[Mark Subject as Passed]
+    
+    MarkFail --> IncFail[Increment failedCount & Record Index i]
+    IncFail --> CheckNext{More Subjects?}
+    MarkPass --> CheckNext
+    
+    CheckNext -- Yes --> LoopSubs
+    CheckNext -- No --> EvalOverall{Is failedCount == 0?}
+    
+    EvalOverall -- Yes --> ResPass[Overall Result: Pass]
+    EvalOverall -- No --> ResFail[Overall Result: Fail with failedSubjectIndexes]
+```

@@ -36,57 +36,34 @@ export default function RegisterExaminers() {
     setIsSubmitting(true);
 
     try {
-      const c = contract || (getWriteContract ? await getWriteContract() : null);
-      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
-
-      const classList = classes
-        .split(';')
-        .map((c) => c.trim().toUpperCase())
-        .filter(Boolean);
-      if (classList.length === 0) throw new Error('Provide at least one class code (e.g. SE-COMP)');
-
       const cleanEmail = email.trim().toLowerCase();
       if (!emailRegex.test(cleanEmail)) {
         throw new Error('Please enter a valid email address');
       }
 
-      // Check if email already registered in backend
-      const checkRes = await authFetch(`/api/admin/check-email?email=${encodeURIComponent(cleanEmail)}`);
-      const checkData = await checkRes.json();
-      if (checkData.exists) {
-        throw new Error(`Email ${cleanEmail} is already registered to user ${checkData.user?.id || ''}`);
-      }
-
-      // On-chain registration (emails are NEVER written on-chain)
-      const tx = await c.registerExaminer(wallet.trim(), id.trim(), name.trim(), classList);
-      const receipt = await tx.wait();
+      const res = await authFetch('/api/admin/register-examiner', {
+        method: 'POST',
+        body: JSON.stringify({
+          wallet: wallet.trim(),
+          id: id.trim(),
+          name: name.trim(),
+          classes: classes.trim(),
+          email: cleanEmail,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Registration failed');
 
       setTxState({
         status: 'confirmed',
-        hash: receipt.hash,
-        blockNumber: receipt.blockNumber,
-        gasUsed: receipt.gasUsed,
+        hash: data.hash,
+        blockNumber: data.blockNumber,
+        gasUsed: data.gasUsed,
       });
 
-      // Send email invitation via backend
-      let deliveryStatus = 'Pending';
-      let failureReason = null;
-      try {
-        const res = await authFetch('/api/admin/invitations', {
-          method: 'POST',
-          body: JSON.stringify({
-            users: [{ id: id.trim(), email: cleanEmail }],
-          }),
-        });
-        const invData = await res.json();
-        if (invData.results && invData.results.length > 0) {
-          deliveryStatus = invData.results[0].status;
-          failureReason = invData.results[0].failureReason;
-        }
-      } catch (invErr) {
-        deliveryStatus = 'Failed';
-        failureReason = invErr.message || 'Failed to dispatch email';
-      }
+      const invResult = data.results && data.results[0];
+      const deliveryStatus = invResult?.status || 'Pending';
+      const failureReason = invResult?.failureReason || null;
 
       setInvitationResults([
         {
@@ -100,7 +77,12 @@ export default function RegisterExaminers() {
         },
       ]);
 
-      setSuccess(`Examiner ${id.trim()} registered on-chain. Invitation status: ${deliveryStatus}.`);
+      if (deliveryStatus === 'Sent') {
+        setSuccess('Examiner registered on blockchain and activation invitation emailed successfully.');
+      } else {
+        setSuccess('Examiner registered on blockchain. Email invitation dispatch pending or requires SMTP configuration.');
+      }
+
       setWallet('');
       setId('');
       setName('');
@@ -226,53 +208,30 @@ export default function RegisterExaminers() {
     setIsSubmitting(true);
 
     try {
-      const c = contract || (getWriteContract ? await getWriteContract() : null);
-      if (!c) throw new Error('Contract not connected.');
+      const usersToRegister = parsedRows.map((r) => ({
+        wallet: r.wallet,
+        id: r.id,
+        name: r.name,
+        classes: Array.isArray(r.classes) ? r.classes.join('; ') : r.classStr || r.classes,
+        email: r.email,
+      }));
 
-      const wallets = parsedRows.map((r) => r.wallet);
-      const ids = parsedRows.map((r) => r.id);
-      const names = parsedRows.map((r) => r.name);
-      const classesArr = parsedRows.map((r) => r.classes);
-
-      const tx = await c.registerExaminerBatch(wallets, ids, names, classesArr);
-      const receipt = await tx.wait();
+      const res = await authFetch('/api/admin/register-examiner', {
+        method: 'POST',
+        body: JSON.stringify({ users: usersToRegister }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Batch registration failed');
 
       setTxState({
         status: 'confirmed',
-        hash: receipt.hash,
-        blockNumber: receipt.blockNumber,
-        gasUsed: receipt.gasUsed,
+        hash: data.hash,
+        blockNumber: data.blockNumber,
+        gasUsed: data.gasUsed,
       });
 
-      // Dispatch invitations
-      let results = [];
-      try {
-        const invPayload = parsedRows.map((r) => ({ id: r.id, email: r.email }));
-        const res = await authFetch('/api/admin/invitations', {
-          method: 'POST',
-          body: JSON.stringify({ users: invPayload }),
-        });
-        const invData = await res.json();
-        const map = new Map((invData.results || []).map((item) => [item.id, item]));
-
-        results = parsedRows.map((r) => {
-          const inv = map.get(r.id);
-          return {
-            ...r,
-            status: inv ? inv.status : 'Pending',
-            failureReason: inv ? inv.failureReason : null,
-          };
-        });
-      } catch (invErr) {
-        results = parsedRows.map((r) => ({
-          ...r,
-          status: 'Failed',
-          failureReason: invErr.message || 'Invitation failed',
-        }));
-      }
-
-      setInvitationResults(results);
-      setSuccess(`Successfully registered ${parsedRows.length} examiners on-chain.`);
+      setInvitationResults(data.results || []);
+      setSuccess(`Successfully registered ${data.results?.length || usersToRegister.length} examiner(s) on blockchain.`);
       setParsedRows([]);
     } catch (err) {
       setTxState(null);
@@ -336,7 +295,7 @@ export default function RegisterExaminers() {
               <input
                 type="text"
                 className="form-input"
-                placeholder="EXM001"
+                placeholder="e.g. EXM001"
                 value={id}
                 onChange={(e) => setId(e.target.value)}
                 required
@@ -349,7 +308,7 @@ export default function RegisterExaminers() {
               <input
                 type="text"
                 className="form-input"
-                placeholder="Prof. Charles Babbage"
+                placeholder="e.g. Dr. Jane Doe"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -362,7 +321,7 @@ export default function RegisterExaminers() {
               <input
                 type="text"
                 className="form-input"
-                placeholder="SE-COMP; TE-COMP"
+                placeholder="e.g. SE-COMP; TE-COMP"
                 value={classes}
                 onChange={(e) => setClasses(e.target.value)}
                 required
@@ -375,7 +334,7 @@ export default function RegisterExaminers() {
               <input
                 type="email"
                 className="form-input"
-                placeholder="examiner@institution.edu"
+                placeholder="e.g. examiner@institution.edu"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required

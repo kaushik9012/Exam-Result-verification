@@ -293,40 +293,28 @@ async function syncPastEvents() {
   }
 }
 
+let pollInterval = null;
+
 function startEventListener() {
   if (isListening) return;
 
   try {
-    const contract = getContract();
-
-    // Catch up missed events on startup
+    // Initial catch-up on boot
     syncPastEvents().catch((err) => {
       logger.warn('Initial event catch-up error', { error: err.message });
     });
 
-    // Real-time listeners
-    contract.on('RevaluationRequested', async (id, resultKey, student, version, event) => {
-      await processEvent('RevaluationRequested', [id, resultKey, student, version], event);
-    });
-
-    contract.on('RevaluationScreened', async (id, examiner, accepted, faculty, event) => {
-      await processEvent('RevaluationScreened', [id, examiner, accepted, faculty], event);
-    });
-
-    contract.on('RevaluationReviewed', async (id, faculty, changeRecommended, proposedHash, event) => {
-      await processEvent('RevaluationReviewed', [id, faculty, changeRecommended, proposedHash], event);
-    });
-
-    contract.on('RevaluationReturned', async (id, examiner, event) => {
-      await processEvent('RevaluationReturned', [id, examiner], event);
-    });
-
-    contract.on('RevaluationFinalized', async (id, examiner, approved, newVersion, newResultHash, event) => {
-      await processEvent('RevaluationFinalized', [id, examiner, approved, newVersion, newResultHash], event);
-    });
+    // Robust periodic sync (immune to provider filter drops)
+    if (!pollInterval) {
+      pollInterval = setInterval(() => {
+        syncPastEvents().catch((err) => {
+          logger.warn('Periodic event sync error', { error: err.message });
+        });
+      }, 2500);
+    }
 
     isListening = true;
-    logger.info('Revaluation event listener initialized successfully');
+    logger.info('Revaluation polling event listener initialized successfully');
   } catch (err) {
     logger.warn('Event listener could not be started immediately', { error: err.message });
   }

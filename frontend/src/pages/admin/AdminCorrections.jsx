@@ -28,10 +28,16 @@ export default function AdminCorrections() {
 
         // Fetch current result marks for comparison
         let currentMarks = null;
+        let currentPassed = null;
         try {
           const res = await c.getResult(req.rollNo, req.examId);
           currentMarks = res[0];
+          const out = await c.getOutcome(req.rollNo, req.examId, Number(res[0].version));
+          currentPassed = Boolean(out[0]);
         } catch {}
+
+        const passPct = currentMarks ? Number(currentMarks.passPercent) : 40;
+        const proposedPassed = req.newMarks.length > 0 && req.newMarks.every((m, idx) => Number(m) > 0 && (Number(m) * 100 >= Number(req.newMaxMarks[idx]) * passPct));
 
         list.push({
           id: Number(req.id),
@@ -48,6 +54,8 @@ export default function AdminCorrections() {
           resolvedAt: Number(req.resolvedAt) > 0 ? new Date(Number(req.resolvedAt) * 1000).toLocaleString() : null,
           adminNote: req.adminNote,
           original: currentMarks,
+          currentPassed,
+          proposedPassed,
         });
       }
 
@@ -203,7 +211,14 @@ export default function AdminCorrections() {
 
             <div className="comparison-grid">
               <div className="comparison-grid__col comparison-grid__col--original">
-                <h4 style={{ fontSize: '0.9rem', marginBottom: '0.5rem' }}>Current Published Marks</h4>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <h4 style={{ fontSize: '0.9rem', margin: 0 }}>Current Published Marks</h4>
+                  {selectedReq.currentPassed !== null && (
+                    <span className={`badge ${selectedReq.currentPassed ? 'badge--success' : 'badge--error'}`}>
+                      {selectedReq.currentPassed ? 'Pass' : 'Fail'}
+                    </span>
+                  )}
+                </div>
                 {selectedReq.original ? (
                   <table>
                     <thead>
@@ -225,7 +240,14 @@ export default function AdminCorrections() {
               </div>
 
               <div className="comparison-grid__col comparison-grid__col--proposed">
-                <h4 style={{ fontSize: '0.9rem', marginBottom: '0.5rem' }}>Proposed Corrected Marks</h4>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <h4 style={{ fontSize: '0.9rem', margin: 0 }}>Proposed Corrected Marks</h4>
+                  {selectedReq.proposedPassed !== null && (
+                    <span className={`badge ${selectedReq.proposedPassed ? 'badge--success' : 'badge--error'}`}>
+                      {selectedReq.proposedPassed ? 'Pass' : 'Fail'}
+                    </span>
+                  )}
+                </div>
                 <table>
                   <thead>
                     <tr><th>Subject</th><th>Marks</th><th>Max</th></tr>

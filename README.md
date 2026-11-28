@@ -1,4 +1,4 @@
-# Tamper-Proof Online Examination Result Management System
+# Examledger - Tamper-Proof Online Examination Result Management System
 
 A decentralized, institutional-grade examination result management platform utilizing Ethereum smart contracts, dual-authorization governance, and cryptographic audit trails to permanently eliminate unauthorized mark alterations in academic institutions.
 
@@ -42,22 +42,28 @@ The platform employs a three-tier hybrid architecture balancing institutional pr
 To ensure deterministic verification between the Solidity smart contract and the JavaScript frontend, both layers use an identical ABI encoding and hash formula:
 
 ```solidity
-resultHash = keccak256(abi.encode(rollNo, examId, subjects, marks, maxMarks));
+resultHash = keccak256(abi.encode(rollNo, examId, subjects, marks, maxMarks, passPercent));
 ```
 
 In the frontend, this computation is performed using ethers v6 `AbiCoder`:
 ```javascript
 import { ethers } from 'ethers';
 
-export function computeResultHash(rollNo, examId, subjects, marks, maxMarks) {
+export function computeResultHash(rollNo, examId, subjects, marks, maxMarks, passPercent = 40) {
   const abiCoder = ethers.AbiCoder.defaultAbiCoder();
   const encoded = abiCoder.encode(
-    ['string', 'string', 'string[]', 'uint16[]', 'uint16[]'],
-    [rollNo, examId, subjects, marks, maxMarks]
+    ['string', 'string', 'string[]', 'uint16[]', 'uint16[]', 'uint8'],
+    [rollNo, examId, subjects, marks, maxMarks, Number(passPercent)]
   );
   return ethers.keccak256(encoded);
 }
 ```
+
+### Pass/Fail Result Rule
+- **Subject-Level Rule**: A subject is failed when `uint32(marks) * 100 < uint32(maxMarks) * uint32(passPercent)` (integer arithmetic only, no division). Otherwise, it is passed. Marks of 0 are always failed.
+- **Overall Result Rule**: The overall result is `Fail` if at least one subject is failed. Otherwise, it is `Pass`.
+- **Version Snapshot**: `passPercent` defaults to 40% and is configurable by the admin (range 1-100) via `setPassPercent(uint8)`. Results snap snapshot `passPercent` upon `publishResult`. Versions created through corrections (`approveCorrection`) and revaluations (`finalizeRevaluation`) inherit the `passPercent` of the superseded version.
+- **Outcome Querying**: Pure/view helpers `isSubjectPassed` and `getOutcome(rollNo, examId, version)` evaluate outcomes on-chain under least-privilege role restrictions. Neither events nor `verifyResult` reveal student marks or Pass/Fail outcomes.
 
 ---
 

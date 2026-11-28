@@ -225,8 +225,8 @@ describe("ExamResultRegistry", function () {
       // Reproduce the hash the contract computes
       const expectedHash = ethers.keccak256(
         ethers.AbiCoder.defaultAbiCoder().encode(
-          ["string", "string", "string[]", "uint16[]", "uint16[]"],
-          ["STU001", "MID2024", subjects, marks, maxMarks]
+          ["string", "string", "string[]", "uint16[]", "uint16[]", "uint8"],
+          ["STU001", "MID2024", subjects, marks, maxMarks, 40]
         )
       );
 

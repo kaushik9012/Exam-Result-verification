@@ -36,9 +36,6 @@ export default function RegisterStudents() {
     setIsSubmitting(true);
 
     try {
-      const c = contract || (getWriteContract ? await getWriteContract() : null);
-      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
-
       const cleanRoll = rollNo.trim();
       const cleanName = name.trim();
       const cleanClass = classCode.trim().toUpperCase();
@@ -48,43 +45,29 @@ export default function RegisterStudents() {
         throw new Error('Please enter a valid email address');
       }
 
-      // Check if email already registered in backend
-      const checkRes = await authFetch(`/api/admin/check-email?email=${encodeURIComponent(cleanEmail)}`);
-      const checkData = await checkRes.json();
-      if (checkData.exists) {
-        throw new Error(`Email ${cleanEmail} is already registered to user ${checkData.user?.id || ''}`);
-      }
-
-      // On-chain registration (emails are NEVER written on-chain)
-      const tx = await contract.registerStudent(wallet.trim(), cleanRoll, cleanName, cleanClass);
-      const receipt = await tx.wait();
+      const res = await authFetch('/api/admin/register-student', {
+        method: 'POST',
+        body: JSON.stringify({
+          wallet: wallet.trim(),
+          rollNo: cleanRoll,
+          name: cleanName,
+          classCode: cleanClass,
+          email: cleanEmail,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Registration failed');
 
       setTxState({
         status: 'confirmed',
-        hash: receipt.hash,
-        blockNumber: receipt.blockNumber,
-        gasUsed: receipt.gasUsed,
+        hash: data.hash,
+        blockNumber: data.blockNumber,
+        gasUsed: data.gasUsed,
       });
 
-      // Send email invitation via backend
-      let deliveryStatus = 'Pending';
-      let failureReason = null;
-      try {
-        const res = await authFetch('/api/admin/invitations', {
-          method: 'POST',
-          body: JSON.stringify({
-            users: [{ id: cleanRoll, email: cleanEmail }],
-          }),
-        });
-        const invData = await res.json();
-        if (invData.results && invData.results.length > 0) {
-          deliveryStatus = invData.results[0].status;
-          failureReason = invData.results[0].failureReason;
-        }
-      } catch (invErr) {
-        deliveryStatus = 'Failed';
-        failureReason = invErr.message || 'Failed to dispatch email';
-      }
+      const invResult = data.results && data.results[0];
+      const deliveryStatus = invResult?.status || 'Pending';
+      const failureReason = invResult?.failureReason || null;
 
       setInvitationResults([
         {
@@ -101,7 +84,7 @@ export default function RegisterStudents() {
       if (deliveryStatus === 'Sent') {
         setSuccess('Student registered on blockchain and activation invitation emailed successfully.');
       } else {
-        setSuccess('Student registered on blockchain. Email invitation dispatch failed or requires SMTP configuration.');
+        setSuccess('Student registered on blockchain. Email invitation dispatch pending or requires SMTP configuration.');
       }
 
       setWallet('');
@@ -235,73 +218,30 @@ export default function RegisterStudents() {
     setIsSubmitting(true);
 
     try {
-      const c = contract || (getWriteContract ? await getWriteContract() : null);
-      if (!c) throw new Error('Contract not connected. Please connect MetaMask to Hardhat Local network (Chain ID: 31337).');
+      const usersToRegister = parsedRows.map((r) => ({
+        wallet: r.wallet,
+        rollNo: r.rollNo,
+        name: r.name,
+        classCode: r.classCode,
+        email: r.email,
+      }));
 
-      const batchSize = 25;
-      const allDispatched = [];
+      const res = await authFetch('/api/admin/register-student', {
+        method: 'POST',
+        body: JSON.stringify({ users: usersToRegister }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Batch registration failed');
 
-      for (let i = 0; i < parsedRows.length; i += batchSize) {
-        const batch = parsedRows.slice(i, i + batchSize);
-        const wallets = batch.map((b) => b.wallet);
-        const rollNos = batch.map((b) => b.rollNo);
-        const names = batch.map((b) => b.name);
-        const classesArr = batch.map((b) => b.classCode);
+      setTxState({
+        status: 'confirmed',
+        hash: data.hash,
+        blockNumber: data.blockNumber,
+        gasUsed: data.gasUsed,
+      });
 
-        // 1. Submit on-chain batch
-        const tx = await contract.registerStudentBatch(wallets, rollNos, names, classesArr);
-        const receipt = await tx.wait();
-
-        setTxState({
-          status: 'confirmed',
-          hash: receipt.hash,
-          blockNumber: receipt.blockNumber,
-          gasUsed: receipt.gasUsed,
-        });
-
-        // 2. Dispatch invitations via backend
-        try {
-          const invUsers = batch.map((b) => ({ id: b.rollNo, email: b.email }));
-          const res = await authFetch('/api/admin/invitations', {
-            method: 'POST',
-            body: JSON.stringify({ users: invUsers }),
-          });
-          const invData = await res.json();
-          const resultsMap = {};
-          if (invData.results) {
-            for (const r of invData.results) {
-              resultsMap[r.id] = r;
-            }
-          }
-
-          for (const item of batch) {
-            allDispatched.push({
-              id: item.rollNo,
-              name: item.name,
-              classCode: item.classCode,
-              email: item.email,
-              wallet: item.wallet,
-              status: resultsMap[item.rollNo]?.status || 'Pending',
-              failureReason: resultsMap[item.rollNo]?.failureReason || null,
-            });
-          }
-        } catch (invErr) {
-          for (const item of batch) {
-            allDispatched.push({
-              id: item.rollNo,
-              name: item.name,
-              classCode: item.classCode,
-              email: item.email,
-              wallet: item.wallet,
-              status: 'Failed',
-              failureReason: invErr.message || 'SMTP invitation dispatch failed',
-            });
-          }
-        }
-      }
-
-      setInvitationResults(allDispatched);
-      setSuccess(`Successfully enrolled ${parsedRows.length} students on-chain.`);
+      setInvitationResults(data.results || []);
+      setSuccess(`Successfully enrolled ${data.results?.length || usersToRegister.length} student(s) on blockchain.`);
       setParsedRows([]);
     } catch (err) {
       const msg = mapContractError(err);

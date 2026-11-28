@@ -41,6 +41,7 @@ contract ExamResultRegistry {
         address  enteredBy;
         uint64   timestamp;
         string   reason;
+        uint8    passPercent;
     }
 
     struct Result {
@@ -120,6 +121,7 @@ contract ExamResultRegistry {
 
     // Revaluation state
     uint256 public revaluationWindowDays = 7;
+    uint8 public passPercent = 40;
     RevaluationRequest[] private _revaluations;
     mapping(uint256 => RevaluationTransition[]) private _revalHistory;
     mapping(bytes32 => bool)                    private _hasOpenReval;
@@ -176,6 +178,7 @@ contract ExamResultRegistry {
     error InvalidNoteLength();
     error RevaluationNotFound();
     error InvalidWindow();
+    error InvalidPassPercent();
 
     // -----------------------------------------------------------------------
     //  Events
@@ -201,6 +204,7 @@ contract ExamResultRegistry {
     event RevaluationFinalized(uint256 indexed id, address indexed examiner, bool approved, uint32 newVersion, bytes32 newResultHash);
     event RevaluationWithdrawn(uint256 indexed id);
     event RevaluationWindowChanged(uint256 daysWindow);
+    event PassPercentChanged(uint8 oldValue, uint8 newValue);
 
     // -----------------------------------------------------------------------
     //  Modifiers
@@ -478,7 +482,7 @@ contract ExamResultRegistry {
         if (r.resultKey != bytes32(0) && r.status == Status.Published)
             revert ResultAlreadyPublished();
 
-        bytes32 rHash = _computeResultHash(_rollNo, _examId, _subjects, _marks, _maxMarks);
+        bytes32 rHash = _computeResultHash(_rollNo, _examId, _subjects, _marks, _maxMarks, passPercent);
         uint32 ver = 1;
 
         r.resultKey = rKey;
@@ -487,7 +491,7 @@ contract ExamResultRegistry {
         r.rollNo = _rollNo;
         r.examId = _examId;
 
-        _setVersion(rKey, ver, _subjects, _marks, _maxMarks, rHash, msg.sender, "");
+        _setVersion(rKey, ver, _subjects, _marks, _maxMarks, rHash, msg.sender, "", passPercent);
         emit ResultDrafted(rKey, _rollNo, _examId, ver, rHash, msg.sender, uint64(block.timestamp));
     }
 
@@ -500,6 +504,8 @@ contract ExamResultRegistry {
 
         r.status = Status.Published;
         ResultVersion storage rv = _versions[rKey][r.currentVersion];
+        rv.passPercent = passPercent;
+        rv.resultHash = _computeResultHash(_rollNo, _examId, rv.subjects, rv.marks, rv.maxMarks, passPercent);
         emit ResultPublished(rKey, _rollNo, _examId, r.currentVersion, rv.resultHash, msg.sender, uint64(block.timestamp));
     }
 
@@ -552,11 +558,14 @@ contract ExamResultRegistry {
         cr.resolvedAt = uint64(block.timestamp);
 
         Result storage r = _results[cr.resultKey];
-        uint32 newVer = r.currentVersion + 1;
+        uint32 oldVer = r.currentVersion;
+        uint32 newVer = oldVer + 1;
         r.currentVersion = newVer;
 
-        bytes32 newHash = _computeResultHash(cr.rollNo, cr.examId, cr.newSubjects, cr.newMarks, cr.newMaxMarks);
-        _setVersion(cr.resultKey, newVer, cr.newSubjects, cr.newMarks, cr.newMaxMarks, newHash, cr.requestedBy, cr.reason);
+        uint8 origPassPercent = _versions[cr.resultKey][oldVer].passPercent;
+
+        bytes32 newHash = _computeResultHash(cr.rollNo, cr.examId, cr.newSubjects, cr.newMarks, cr.newMaxMarks, origPassPercent);
+        _setVersion(cr.resultKey, newVer, cr.newSubjects, cr.newMarks, cr.newMaxMarks, newHash, cr.requestedBy, cr.reason, origPassPercent);
 
         emit CorrectionApproved(_requestId, cr.resultKey, newVer, newHash, uint64(block.timestamp));
     }
@@ -576,6 +585,13 @@ contract ExamResultRegistry {
         if (_days < 1 || _days > 30) revert InvalidWindow();
         revaluationWindowDays = _days;
         emit RevaluationWindowChanged(_days);
+    }
+
+    function setPassPercent(uint8 _passPercent) external onlyAdmin {
+        if (_passPercent < 1 || _passPercent > 100) revert InvalidPassPercent();
+        uint8 oldVal = passPercent;
+        passPercent = _passPercent;
+        emit PassPercentChanged(oldVal, _passPercent);
     }
 
     // -----------------------------------------------------------------------
@@ -788,7 +804,7 @@ contract ExamResultRegistry {
             if (!hasDiff) revert ChangeNotRecommended();
 
             string memory rollNo = users[req.student].id;
-            bytes32 pHash = _computeResultHash(rollNo, r.examId, curRv.subjects, fullMarks, curRv.maxMarks);
+            bytes32 pHash = _computeResultHash(rollNo, r.examId, curRv.subjects, fullMarks, curRv.maxMarks, curRv.passPercent);
 
             req.proposedMarks = _proposedMarks;
             req.proposedHash = pHash;
@@ -870,7 +886,7 @@ contract ExamResultRegistry {
             r.currentVersion = newVer;
             string memory reason = string(abi.encodePacked("Revaluation #", _uintToString(_id)));
 
-            _setVersion(req.resultKey, newVer, curRv.subjects, fullMarks, curRv.maxMarks, req.proposedHash, msg.sender, reason);
+            _setVersion(req.resultKey, newVer, curRv.subjects, fullMarks, curRv.maxMarks, req.proposedHash, msg.sender, reason, curRv.passPercent);
 
             req.status = RevaluationStatus.Approved;
             req.examinerNote = _note;
@@ -947,6 +963,9 @@ contract ExamResultRegistry {
         } else if (users[msg.sender].role == Role.Faculty) {
             bytes32 sClass = studentClass[studentWallet];
             if (!facultyClasses[msg.sender][sClass]) revert Unauthorized();
+        } else if (users[msg.sender].role == Role.Examiner) {
+            bytes32 sClass = studentClass[studentWallet];
+            if (!examinerClasses[msg.sender][sClass]) revert Unauthorized();
         } else if (users[msg.sender].role != Role.Admin) {
             revert Unauthorized();
         }
@@ -971,11 +990,63 @@ contract ExamResultRegistry {
         } else if (users[msg.sender].role == Role.Faculty) {
             bytes32 sClass = studentClass[studentWallet];
             if (!facultyClasses[msg.sender][sClass]) revert Unauthorized();
+        } else if (users[msg.sender].role == Role.Examiner) {
+            bytes32 sClass = studentClass[studentWallet];
+            if (!examinerClasses[msg.sender][sClass]) revert Unauthorized();
         } else if (users[msg.sender].role != Role.Admin) {
             revert Unauthorized();
         }
 
         return _versions[rKey][_version];
+    }
+
+    function isSubjectPassed(uint16 marks, uint16 maxMarks, uint8 _passPercent) public pure returns (bool) {
+        if (marks == 0) return false;
+        return (uint32(marks) * 100 >= uint32(maxMarks) * uint32(_passPercent));
+    }
+
+    function getOutcome(
+        string calldata _rollNo,
+        string calldata _examId,
+        uint32 _version
+    ) external view returns (bool passed, uint8 failedCount, uint8[] memory failedSubjectIndexes) {
+        bytes32 rKey = _resultKey(_rollNo, _examId);
+        Result storage r = _results[rKey];
+        if (r.resultKey == bytes32(0)) revert ResultNotFound();
+        if (_version == 0 || _version > r.currentVersion) revert ResultNotFound();
+
+        address studentWallet = idToWallet[keccak256(abi.encodePacked(_rollNo))];
+        if (msg.sender == studentWallet) {
+            if (r.status != Status.Published) revert ResultNotPublished();
+        } else if (users[msg.sender].role == Role.Faculty) {
+            bytes32 sClass = studentClass[studentWallet];
+            if (!facultyClasses[msg.sender][sClass]) revert Unauthorized();
+        } else if (users[msg.sender].role == Role.Examiner) {
+            bytes32 sClass = studentClass[studentWallet];
+            if (!examinerClasses[msg.sender][sClass]) revert Unauthorized();
+        } else if (users[msg.sender].role != Role.Admin) {
+            revert Unauthorized();
+        }
+
+        ResultVersion storage rv = _versions[rKey][_version];
+        uint256 total = rv.subjects.length;
+        uint8 failCount = 0;
+        for (uint256 i = 0; i < total; i++) {
+            if (!isSubjectPassed(rv.marks[i], rv.maxMarks[i], rv.passPercent)) {
+                failCount++;
+            }
+        }
+
+        failedCount = failCount;
+        passed = (failCount == 0);
+        failedSubjectIndexes = new uint8[](failCount);
+        uint8 idx = 0;
+        for (uint256 i = 0; i < total; i++) {
+            if (!isSubjectPassed(rv.marks[i], rv.maxMarks[i], rv.passPercent)) {
+                failedSubjectIndexes[idx] = uint8(i);
+                idx++;
+            }
+        }
     }
 
     function getVersionCount(string calldata _rollNo, string calldata _examId) external view returns (uint32) {
@@ -1038,10 +1109,14 @@ contract ExamResultRegistry {
     function getRevaluation(uint256 _id) external view returns (RevaluationRequest memory) {
         if (_id >= _revaluations.length) revert RevaluationNotFound();
         RevaluationRequest storage req = _revaluations[_id];
+        bool isClassExaminer = (users[msg.sender].role == Role.Examiner &&
+            users[msg.sender].active &&
+            examinerClasses[msg.sender][studentClass[req.student]]);
         if (
             msg.sender != req.student &&
             msg.sender != req.examiner &&
             msg.sender != req.faculty &&
+            !isClassExaminer &&
             users[msg.sender].role != Role.Admin
         ) {
             revert Unauthorized();
@@ -1052,10 +1127,14 @@ contract ExamResultRegistry {
     function getRevaluationHistory(uint256 _id) external view returns (RevaluationTransition[] memory) {
         if (_id >= _revaluations.length) revert RevaluationNotFound();
         RevaluationRequest storage req = _revaluations[_id];
+        bool isClassExaminer = (users[msg.sender].role == Role.Examiner &&
+            users[msg.sender].active &&
+            examinerClasses[msg.sender][studentClass[req.student]]);
         if (
             msg.sender != req.student &&
             msg.sender != req.examiner &&
             msg.sender != req.faculty &&
+            !isClassExaminer &&
             users[msg.sender].role != Role.Admin
         ) {
             revert Unauthorized();
@@ -1084,10 +1163,14 @@ contract ExamResultRegistry {
     ) {
         if (_id >= _revaluations.length) revert RevaluationNotFound();
         RevaluationRequest storage req = _revaluations[_id];
+        bool isClassExaminer = (users[msg.sender].role == Role.Examiner &&
+            users[msg.sender].active &&
+            examinerClasses[msg.sender][studentClass[req.student]]);
         if (
             msg.sender != req.student &&
             msg.sender != req.examiner &&
             msg.sender != req.faculty &&
+            !isClassExaminer &&
             users[msg.sender].role != Role.Admin
         ) {
             revert Unauthorized();
@@ -1243,9 +1326,10 @@ contract ExamResultRegistry {
         string memory _examId,
         string[] memory _subjects,
         uint16[] memory _marks,
-        uint16[] memory _maxMarks
+        uint16[] memory _maxMarks,
+        uint8 _passPercent
     ) internal pure returns (bytes32) {
-        return keccak256(abi.encode(_rollNo, _examId, _subjects, _marks, _maxMarks));
+        return keccak256(abi.encode(_rollNo, _examId, _subjects, _marks, _maxMarks, _passPercent));
     }
 
     function _validateRegistration(address _wallet, string calldata _id, string calldata _name) internal view {
@@ -1341,7 +1425,8 @@ contract ExamResultRegistry {
         uint16[] memory _maxMarks,
         bytes32 _hash,
         address _by,
-        string memory _reason
+        string memory _reason,
+        uint8 _passPercent
     ) internal {
         ResultVersion storage rv = _versions[_rKey][_ver];
         rv.subjects = _subjects;
@@ -1352,6 +1437,7 @@ contract ExamResultRegistry {
         rv.enteredBy = _by;
         rv.timestamp = uint64(block.timestamp);
         rv.reason = _reason;
+        rv.passPercent = _passPercent;
     }
 
     function _validateStringLen(string calldata _str, string memory _field, uint256 _max) internal pure {

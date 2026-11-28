@@ -5,13 +5,13 @@ const iface = new ethers.Interface(contractConfig.abi);
 
 /**
  * Computes the keccak256 hash of a result matching ExamResultRegistry.sol
- * Formula: keccak256(abi.encode(string rollNo, string examId, string[] subjects, uint16[] marks, uint16[] maxMarks))
+ * Formula: keccak256(abi.encode(string rollNo, string examId, string[] subjects, uint16[] marks, uint16[] maxMarks, uint8 passPercent))
  */
-export function computeResultHash(rollNo, examId, subjects, marks, maxMarks) {
+export function computeResultHash(rollNo, examId, subjects, marks, maxMarks, passPercent = 40) {
   const abiCoder = ethers.AbiCoder.defaultAbiCoder();
   const encoded = abiCoder.encode(
-    ['string', 'string', 'string[]', 'uint16[]', 'uint16[]'],
-    [rollNo, examId, subjects, marks, maxMarks]
+    ['string', 'string', 'string[]', 'uint16[]', 'uint16[]', 'uint8'],
+    [rollNo, examId, subjects, marks, maxMarks, Number(passPercent)]
   );
   return ethers.keccak256(encoded);
 }
@@ -53,6 +53,7 @@ const ERROR_NAME_MAP = {
   InvalidRemarksLength: 'Faculty remarks must be between 10 and 200 characters.',
   InvalidNoteLength: 'Examiner note must be between 10 and 200 characters.',
   InvalidWindow: 'Revaluation window must be between 1 and 30 days.',
+  InvalidPassPercent: 'Pass percentage must be between 1 and 100.',
   NoEtherAccepted: 'The contract does not accept direct Ether payments.',
 };
 

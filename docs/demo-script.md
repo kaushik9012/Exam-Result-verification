@@ -119,9 +119,11 @@ This script provides an exact, structured 10-minute demonstration plan for exami
 3. **View Result Slip**:
    - Student views their SEM3-DEC2025 result.
    - Point out that Version 2 is currently active (DSA: 85, Total: 338/400, Percentage: 84.50%).
+   - Point out the overall "Pass" indicator in the summary hero card and the "Pass" status pill for each subject in the statement of marks table.
+   - Point out student COMP2024002 who failed one subject (DM: 35/100, pass mark 40%) displaying overall "Fail" and the plain-text line "Failed in: DM".
 4. **Audit Trail**:
    - Click "Audit Trail".
-   - Show Version 1 (DSA 82) and Version 2 (DSA 85) with approval timestamps and transaction hashes.
+   - Show Version 1 (DSA 82) and Version 2 (DSA 85) with approval timestamps, transaction hashes, and on-chain overall Pass/Fail status for each version.
 5. **Download Proof**:
    - Click "Download Result Slip (PDF)" and "Download JSON Proof" for offline verification.
 
